@@ -1,5 +1,9 @@
 # Sunshine Banks
 
+<p align="center">
+  <img src="docs/images/sunshine-mascot.jpeg" alt="Sunshine mascot: a lobster in a sun costume on a beach" width="640">
+</p>
+
 Weather-flexed solar financing run by OpenClaw agents over Telegram. Hackathon build for Claw Hack Shenzhen (Dec 4–5 2026).
 
 ## Layout

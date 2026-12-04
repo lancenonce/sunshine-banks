@@ -1,0 +1,91 @@
+{
+  "_note": "Demo defaults from spec §3. Tariffs, fuel prices and FX are assumptions; verify before any use outside the demo.",
+  "version": "2026-12-04",
+  "global": {
+    "prDesign": 0.78,
+    "costOfFunds": 0.10,
+    "servicing": 0.02,
+    "sereelFee": 0.0044,
+    "expectedLoss": {
+      "base": 0.03,
+      "variabilityFactor": 0.05,
+      "newMarketPenalty": 0.01,
+      "newMarketLoanThreshold": 20,
+      "installerBonusMax": 0.01
+    },
+    "battery": { "depthOfDischarge": 0.9, "sizingFactor": 1.2 },
+    "defaultRoofMaxKwp": 5,
+    "kwpStep": 0.25,
+    "maxDepositShare": 0.30,
+    "daysPerMonth": 30,
+    "weeksPerMonth": 4.33
+  },
+  "markets": {
+    "RW": {
+      "name": "Rwanda",
+      "currency": "RWF",
+      "currencySymbol": "RWF ",
+      "fxLocalPerUsd": 1450,
+      "devaluationScenario": -0.05,
+      "typicalPsh": 4.8,
+      "fxPremium": 0.02,
+      "costPerKwpUsd": 700,
+      "costPerKwhBatteryUsd": 260,
+      "installFlatUsd": 350,
+      "maxTenorMonths": 48,
+      "defaultTenorMonths": 36,
+      "minDepositShare": 0.15,
+      "affordabilityAlpha": 0.90,
+      "gridTariffLocalPerKwh": 255,
+      "generator": null,
+      "demoPersona": "Kigali shop on the grid",
+      "demoSite": { "siteId": "kigali-001", "city": "kigali", "kwpVirtual": 3.0 }
+    },
+    "NG": {
+      "name": "Nigeria",
+      "currency": "NGN",
+      "currencySymbol": "₦",
+      "fxLocalPerUsd": 1500,
+      "devaluationScenario": -0.25,
+      "typicalPsh": 4.5,
+      "fxPremium": 0.05,
+      "costPerKwpUsd": 650,
+      "costPerKwhBatteryUsd": 250,
+      "installFlatUsd": 300,
+      "maxTenorMonths": 36,
+      "defaultTenorMonths": 36,
+      "minDepositShare": 0.15,
+      "affordabilityAlpha": 0.90,
+      "gridTariffLocalPerKwh": 209,
+      "generator": {
+        "petrolLocalPerLitre": 1000,
+        "kwhPerLitre": 1.5,
+        "upkeepLocalPerKwh": 40,
+        "upkeepShare": 0
+      },
+      "demoPersona": "Lagos household on generator",
+      "demoSite": { "siteId": "lagos-001", "city": "lagos", "kwpVirtual": 2.0 }
+    }
+  },
+  "appliances": {
+    "lights":   { "label": "Lights (LED, whole home)", "watts": 60,  "hoursPerDay": 6,  "daytimeShare": 0.2 },
+    "fan":      { "label": "Fan",                      "watts": 70,  "hoursPerDay": 8,  "daytimeShare": 0.6 },
+    "fridge":   { "label": "Fridge",                   "watts": 150, "hoursPerDay": 10, "daytimeShare": 0.5 },
+    "tv":       { "label": "TV",                       "watts": 90,  "hoursPerDay": 5,  "daytimeShare": 0.3 },
+    "pump":     { "label": "Water pump",               "watts": 750, "hoursPerDay": 1,  "daytimeShare": 0.9 },
+    "ac":       { "label": "Air conditioner",          "watts": 900, "hoursPerDay": 6,  "daytimeShare": 0.6 },
+    "shop":     { "label": "Shop equipment",           "watts": 300, "hoursPerDay": 8,  "daytimeShare": 0.9 }
+  },
+  "cities": {
+    "kigali":        { "label": "Kigali",        "market": "RW", "lat": -1.95, "lon": 30.06 },
+    "huye":          { "label": "Huye",          "market": "RW", "lat": -2.60, "lon": 29.74 },
+    "musanze":       { "label": "Musanze",       "market": "RW", "lat": -1.50, "lon": 29.63 },
+    "rubavu":        { "label": "Rubavu",        "market": "RW", "lat": -1.68, "lon": 29.26 },
+    "lagos":         { "label": "Lagos",         "market": "NG", "lat": 6.52,  "lon": 3.38 },
+    "surulere":      { "label": "Surulere, Lagos", "market": "NG", "lat": 6.50, "lon": 3.36 },
+    "abuja":         { "label": "Abuja",         "market": "NG", "lat": 9.06,  "lon": 7.49 },
+    "ibadan":        { "label": "Ibadan",        "market": "NG", "lat": 7.38,  "lon": 3.95 },
+    "kano":          { "label": "Kano",          "market": "NG", "lat": 12.00, "lon": 8.52 },
+    "port-harcourt": { "label": "Port Harcourt", "market": "NG", "lat": 4.82,  "lon": 7.03 }
+  }
+}
