@@ -52,6 +52,50 @@ export function requesterOf(r: { channel?: string; senderId?: string } | undefin
   return s ? `${channelOf(r?.channel)}:${s}` : undefined;
 }
 
+/**
+ * Who made each tool call. The after_tool_call hook's ctx.requester is absent on hosts that
+ * can't prove identity there, but tool factories do get the verified sender
+ * (requesterSenderId). Each tool notes its call id → sender when it runs; the hook takes it.
+ * In memory only, small and short-lived; nothing reaches the model.
+ */
+export class CallOwners {
+  private readonly m = new Map<string, { requester: string; at: number }>();
+  constructor(
+    private readonly ttlMs = 10 * 60_000,
+    private readonly max = 500,
+  ) {}
+
+  note(toolCallId: string | undefined, requester: string | undefined) {
+    if (!toolCallId || !requester) return;
+    const now = Date.now();
+    for (const [k, v] of this.m) if (this.m.size >= this.max || now - v.at > this.ttlMs) this.m.delete(k);
+    this.m.set(toolCallId, { requester, at: now });
+  }
+
+  take(toolCallId: string | undefined): string | undefined {
+    if (!toolCallId) return undefined;
+    const v = this.m.get(toolCallId);
+    this.m.delete(toolCallId);
+    return v && Date.now() - v.at <= this.ttlMs ? v.requester : undefined;
+  }
+}
+
+/** Wraps each tool's execute so its call id is recorded against the host's verified sender. */
+export function stampOwners<T extends { execute: (toolCallId: string, ...rest: never[]) => unknown }>(
+  tools: T[],
+  ctx: { requesterSenderId?: string; messageChannel?: string },
+  owners: CallOwners,
+): T[] {
+  const requester = requesterOf({ channel: ctx.messageChannel, senderId: ctx.requesterSenderId });
+  return tools.map((t) => ({
+    ...t,
+    execute: ((toolCallId: string, ...rest: never[]) => {
+      owners.note(toolCallId, requester);
+      return t.execute(toolCallId, ...rest);
+    }) as T["execute"],
+  }));
+}
+
 function buttons(cardId: string, open: boolean) {
   return [
     { label: open ? "Hide math" : "Show math", action: { type: "callback", value: `${CARD_NAMESPACE}:${open ? "hide" : "math"}:${cardId}` } },
@@ -81,17 +125,22 @@ export function whyText(c: WorkCard): string {
   ].join("\n");
 }
 
-export function createWorkCardHandlers(deps: { client: SunshineClient; runtime: NoticeRuntime; log: Logger }) {
+export function createWorkCardHandlers(deps: { client: SunshineClient; runtime: NoticeRuntime; log: Logger; owners?: CallOwners }) {
   const { client, runtime, log } = deps;
+  const owners = deps.owners ?? new CallOwners();
 
   /** after_tool_call: store the card and post it to the chat. Never throws (cards are best effort). */
   async function afterToolCall(event: AfterToolCall, ctx: ToolHookCtx): Promise<void> {
+    const callId = event.toolCallId ?? ctx.toolCallId;
+    const owner = owners.take(callId); // always take, so the map never holds stale entries
     if (!event.toolName.startsWith("sunshine_") || event.error) return;
     const details = (event.result as { details?: unknown } | undefined)?.details;
     const draft = toWorkCard(event.toolName, event.params ?? {}, details);
     if (!draft) return;
     try {
-      const requester = requesterOf(ctx.requester);
+      const requester = requesterOf(ctx.requester) ?? owner;
+      // A card nobody can open is useless: say so instead of storing an orphan.
+      if (!requester) log.warn(`sunshine: no verified sender for ${event.toolName}; its work card won't open from buttons or /why`);
       const card = await client.saveWorkCard(draft, requester);
       if (!ctx.agentId || !ctx.sessionKey) return;
       const generation = await runtime.captureSessionGeneration({ agentId: ctx.agentId, sessionKey: ctx.sessionKey });

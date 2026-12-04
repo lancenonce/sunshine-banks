@@ -6,7 +6,7 @@ import { createPoolTool } from "./tools/pool.js";
 import { createQuoteTool } from "./tools/quote.js";
 import { createRemoteTools, REMOTE_TOOL_NAMES } from "./tools/remote.js";
 import { createWriteTools, WRITE_TOOL_NAMES } from "./tools/writes.js";
-import { CARD_NAMESPACE, createWorkCardHandlers, type NoticeRuntime, type TelegramTapCtx } from "./workcard-hooks.js";
+import { CallOwners, CARD_NAMESPACE, createWorkCardHandlers, stampOwners, type NoticeRuntime, type TelegramTapCtx } from "./workcard-hooks.js";
 
 export default definePluginEntry({
   id: "sunshine",
@@ -15,22 +15,24 @@ export default definePluginEntry({
   register(api) {
     const cfg = readConfig(api.pluginConfig);
     const client = new SunshineClient(cfg);
-    api.registerTool(createQuoteTool(client));
-    api.registerTool(createPoolTool(client));
-    // Built per turn from the host's context: the trusted chat sender decides whose system and
-    // loan these tools reach. The model can't pass or change it.
-    api.registerTool((ctx) => [...createRemoteTools(client, ctx), ...createLoanTools(client, ctx)], {
+    // Every tool is built per turn so its calls can be tied to the verified chat sender (work
+    // cards belong to whoever caused them). The model can't pass or change the sender.
+    const owners = new CallOwners();
+    api.registerTool((ctx) => stampOwners([createQuoteTool(client)], ctx, owners), { names: ["sunshine_quote"], workspaceAccess: false });
+    api.registerTool((ctx) => stampOwners([createPoolTool(client)], ctx, owners), { names: ["sunshine_pool_report"], workspaceAccess: false });
+    // The trusted chat sender decides whose system and loan these tools reach.
+    api.registerTool((ctx) => stampOwners([...createRemoteTools(client, ctx), ...createLoanTools(client, ctx)], ctx, owners), {
       names: [...REMOTE_TOOL_NAMES, ...LOAN_TOOL_NAMES],
       workspaceAccess: false,
     });
     // Write actions are optional: an agent gets one only if its tools.allow names it.
-    api.registerTool((ctx) => createWriteTools(client, ctx), {
+    api.registerTool((ctx) => stampOwners(createWriteTools(client, ctx), ctx, owners), {
       names: [...WRITE_TOOL_NAMES],
       optional: true,
       workspaceAccess: false,
     });
     // Visible work: a card after each Sunshine Banks tool call, with Show math / Why? buttons.
-    const cards = createWorkCardHandlers({ client, runtime: api.runtime.system as unknown as NoticeRuntime, log: api.logger });
+    const cards = createWorkCardHandlers({ client, runtime: api.runtime.system as unknown as NoticeRuntime, log: api.logger, owners });
     api.on("after_tool_call", (event, ctx) => cards.afterToolCall(event, ctx));
     api.registerInteractiveHandler({
       channel: "telegram",

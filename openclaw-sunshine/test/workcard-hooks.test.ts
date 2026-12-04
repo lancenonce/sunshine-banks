@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { SunshineApiError, type SunshineClient } from "../src/client.js";
-import { createWorkCardHandlers, requesterOf, type NoticeRuntime, type TelegramTapCtx } from "../src/workcard-hooks.js";
+import { CallOwners, createWorkCardHandlers, requesterOf, stampOwners, type NoticeRuntime, type TelegramTapCtx } from "../src/workcard-hooks.js";
 import type { WorkCard } from "../src/workcards.js";
 
 const quoteDetails = {
@@ -63,6 +63,22 @@ describe("work card hook", () => {
     const btns = posted.notice.presentation.blocks[1].buttons.map((b: any) => b.action.value);
     expect(btns).toEqual(["wcard:math:WC-1-abcd", "wcard:why:WC-1-abcd"]);
     for (const v of btns) expect(Buffer.byteLength(v)).toBeLessThanOrEqual(62); // Telegram callback_data limit
+  });
+
+  it("hook ctx without a requester (as on the live gateway): the owner comes from the tool's verified sender", async () => {
+    const owners = new CallOwners();
+    const client = { saveWorkCard: vi.fn(async () => card) } as unknown as SunshineClient;
+    const runtime = { captureSessionGeneration: vi.fn(async () => ({ sessionId: "s1" })), postSessionNotice: vi.fn(async () => ({ status: "posted" })) };
+    const h = createWorkCardHandlers({ client, runtime: runtime as unknown as NoticeRuntime, log: { warn: vi.fn() }, owners });
+    const tool = { name: "sunshine_quote", execute: vi.fn(async () => ({ content: [], details: quoteDetails })) };
+    const [stamped] = stampOwners([tool], { requesterSenderId: "42", messageChannel: "telegram" }, owners);
+    await stamped!.execute("tc9" as never);
+    await h.afterToolCall(
+      { toolName: "sunshine_quote", toolCallId: "tc9", params: {}, result: { details: quoteDetails } },
+      { agentId: "borrower", sessionKey: "k", sessionId: "s1" },
+    );
+    expect(client.saveWorkCard).toHaveBeenCalledWith(expect.anything(), "telegram:42");
+    expect(owners.take("tc9")).toBeUndefined(); // consumed
   });
 
   it("nothing for failed calls, other plugins' tools, or tools without a card", async () => {

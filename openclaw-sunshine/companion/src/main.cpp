@@ -74,6 +74,12 @@ static void showToast(const char* msg) {
   toastUntil = millis() + 2500;
 }
 
+/** Two short tones on the built-in speaker: rising = switched on, falling = switched off. */
+static void switchSound(bool on) {
+  M5.Speaker.tone(on ? 1320 : 1760, 70, 0, true);
+  M5.Speaker.tone(on ? 1760 : 1320, 90, 0, false);  // queued after the first
+}
+
 // ---------- site config from the API ----------
 
 static void setGenericAppliances() {
@@ -137,6 +143,7 @@ static void readBridge() {
       bool on = doc["set"]["on"] | false;
       if (site.loaded && i >= 0 && i < site.applianceCount) {
         site.appliances[i].on = on;
+        switchSound(on);
         char msg[48];
         snprintf(msg, sizeof(msg), "Remote: %s %s", site.appliances[i].label, on ? "on" : "off");
         showToast(msg);
@@ -397,7 +404,8 @@ static void calibrateSun() {
     if ((dlightOk ? bhRead(dlightAddr, v) : alsRead(v)) && v > 0) sum += v, got++;
     delay(dlightOk ? 130 : 520);  // the built-in sensor updates every 500 ms
   }
-  if (got == 0 || sum / got < 50) return showToast("Too dark to calibrate");
+  // Any light at all will do: whatever is shining now becomes "full sun".
+  if (got == 0) return showToast("Sensor reads 0 lux: shine a light on it");
   fullLux() = sum / got;
   prefs.putFloat(dlightOk ? "luxFull" : "luxFullAls", fullLux());
   char msg[48];
@@ -547,11 +555,16 @@ static void draw() {
   int r = 6 + (int)(14 * g);
   uint16_t sun = M5.Display.color565(80 + (int)(175 * g), 80 + (int)(130 * g), 80 - (int)(60 * g));
   canvas.fillCircle(30, 61, r, sun);
-  if (g > 0.4f)
+  // Rays turn whenever there's any sun: faster and longer the brighter it is.
+  if (g > 0.02f) {
+    static float spin = 0;
+    spin += 0.05f + 0.25f * g;
+    float len = 3 + 6 * g;
     for (int i = 0; i < 8; i++) {
-      float a = i * PI / 4;
-      canvas.drawLine(30 + cosf(a) * (r + 3), 61 + sinf(a) * (r + 3), 30 + cosf(a) * (r + 7), 61 + sinf(a) * (r + 7), sun);
+      float a = spin + i * PI / 4;
+      canvas.drawLine(30 + cosf(a) * (r + 3), 61 + sinf(a) * (r + 3), 30 + cosf(a) * (r + 3 + len), 61 + sinf(a) * (r + 3 + len), sun);
     }
+  }
 
   // Solar, the headline number.
   canvas.setTextDatum(top_left);
@@ -637,6 +650,7 @@ void setup() {
   auto cfg = M5.config();
   cfg.output_power = true;  // 5 V on Port A for the DLight
   M5.begin(cfg);
+  M5.Speaker.setVolume(140);  // switch clicks: audible, not shrill
   Serial.begin(115200);
   M5.Display.setRotation(1);
   canvas.setPsram(true);
@@ -707,7 +721,10 @@ void loop() {
       stopPinFinder();
     } else if (t.wasClicked()) {
       int slot = hitSlot(lx, ly);
-      if (slot >= 0 && slot < site.applianceCount) site.appliances[slot].on = !site.appliances[slot].on;
+      if (slot >= 0 && slot < site.applianceCount) {
+        site.appliances[slot].on = !site.appliances[slot].on;
+        switchSound(site.appliances[slot].on);
+      }
       else if (slot == 5) showToast("Hold to calibrate full sun");
       else if (slot < 0 && ly >= 36 && ly < 90 && lx < 200) setDialMode(!dialMode);  // tap SOLAR NOW
     }
