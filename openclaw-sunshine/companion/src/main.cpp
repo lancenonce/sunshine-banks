@@ -1,5 +1,6 @@
 // Sunshine Banks companion (spec §11, step 6a): the CoreS3 Lite plays a customer's solar panel
-// and meter. The M5 DLight unit on Port A is the "sun": lux → simulated irradiance → PV watts
+// and meter. The M5 DLight unit on Port A, or without one the built-in LTR-553 light sensor, is
+// the "sun": lux → simulated irradiance → PV watts
 // for the customer's financed kWp. Touch buttons switch appliances; a simple battery model
 // matches the laptop simulator. Live telemetry goes to sunshine-api, which feeds the dashboard.
 //
@@ -48,7 +49,14 @@ static Preferences prefs;
 static M5Canvas canvas(&M5.Display);
 
 static char deviceId[24];
-static float luxFull = LUX_FULL_DEFAULT;
+static float luxFull = LUX_FULL_DEFAULT;     // full sun for the DLight
+static float luxFullAls = LUX_FULL_DEFAULT;  // full sun for the built-in sensor (calibrated separately)
+static bool alsOk = false;                   // built-in LTR-553 light sensor answering
+static bool dialMode = false;                // the sun dial (potentiometer) sets the sun instead
+static float luxFullDial = LUX_FULL_DEFAULT; // the dial's scale: fully right = this many "lux"
+// The "panel": the sun dial if switched on, else the DLight if plugged in, else the built-in sensor.
+static inline bool panelOk() { return dialMode || dlightOk || alsOk; }
+static inline float& fullLux() { return dialMode ? luxFullDial : dlightOk ? luxFull : luxFullAls; }
 static float lux = 0, pvW = 0, loadW = 0, gridW = 0, battW = 0;
 static float socWh = 0;
 static uint32_t lastSense = 0, lastPost = 0, lastDraw = 0, lastHello = 0, lastAckAt = 0;
@@ -164,6 +172,90 @@ static bool bhRead(uint8_t addr, float& out) {
   return ok;
 }
 
+// The CoreS3's own ambient light sensor (LTR-553, next to the camera) on the internal bus
+// (M5.In_I2C, shared with the PMIC and touch). Used when no DLight is plugged in.
+
+static bool alsStart() {
+  if (!M5.In_I2C.scanID(ALS_ADDR, ALS_I2C_HZ)) return false;
+  uint8_t part = M5.In_I2C.readRegister8(ALS_ADDR, 0x86, ALS_I2C_HZ);  // PART_ID, 0x92 on an LTR-553
+  bool ok = M5.In_I2C.writeRegister8(ALS_ADDR, 0x85, 0x03, ALS_I2C_HZ)    // 100 ms integration, 500 ms rate
+            && M5.In_I2C.writeRegister8(ALS_ADDR, 0x80, 0x01, ALS_I2C_HZ);  // ALS active, gain 1x (up to 64k lux)
+  Serial.printf("[sunshine] built-in light sensor %s (part 0x%02X)\n", ok ? "ok" : "not responding", part);
+  return ok;
+}
+
+static bool alsRead(float& out) {
+  uint8_t b[4];  // CH1 low, CH1 high, CH0 low, CH0 high: must be read in one burst from 0x88
+  if (!M5.In_I2C.readRegister(ALS_ADDR, 0x88, b, 4, ALS_I2C_HZ)) return false;
+  float ch1 = b[0] | (b[1] << 8), ch0 = b[2] | (b[3] << 8), sum = ch0 + ch1;
+  if (sum <= 0) return out = 0, true;
+  // Datasheet lux formula (gain 1x, 100 ms integration: no extra scaling).
+  float ratio = ch1 / sum, l;
+  if (ratio < 0.45f) l = 1.7743f * ch0 + 1.1059f * ch1;
+  else if (ratio < 0.64f) l = 4.2785f * ch0 - 1.9548f * ch1;
+  else if (ratio < 0.85f) l = 0.5926f * ch0 + 0.1185f * ch1;
+  else l = 0;
+  out = l > 0 ? l : 0;
+  return true;
+}
+
+/** Sun dial position, 0 (night) … 1 (full sun). Averaged to steady the ADC. */
+static float readDial() {
+  uint32_t sum = 0;
+  for (int i = 0; i < 8; i++) sum += analogRead(POT_PIN);
+  float f = sum / 8.0f / 4095.0f;
+  if (f < POT_DEADBAND) return 0;
+  if (f > 1 - POT_DEADBAND) return 1;
+  return (f - POT_DEADBAND) / (1 - 2 * POT_DEADBAND);
+}
+
+/** The pot's top leg: a GPIO held HIGH while the dial is in use (the header has no 3.3 V pin). */
+static void powerDial(bool on) {
+  if (on) {
+    pinMode(POT_VCC_PIN, OUTPUT);
+    digitalWrite(POT_VCC_PIN, HIGH);
+  } else {
+    pinMode(POT_VCC_PIN, INPUT);
+  }
+}
+
+// Pin finder: lets a multimeter identify the dial's pins on an unlabelled header.
+static uint32_t finderUntil = 0, finderFlip = 0;
+static bool finderHigh = false;
+
+static void startPinFinder(uint32_t now) {
+  finderUntil = now + PIN_FINDER_MS;
+  finderFlip = 0;
+  powerDial(true);
+  pinMode(POT_PIN, OUTPUT);
+  Serial.println("[sunshine] pin finder: G" STR(POT_VCC_PIN) " steady 3.3 V, G" STR(POT_PIN) " flips every second");
+}
+
+static void stopPinFinder() {
+  finderUntil = 0;
+  pinMode(POT_PIN, INPUT);  // back to an analog input
+  powerDial(dialMode);
+  Serial.println("[sunshine] pin finder off");
+}
+
+static void runPinFinder(uint32_t now) {
+  if (!finderUntil) return;
+  if ((int32_t)(now - finderUntil) >= 0) return stopPinFinder();
+  if (now - finderFlip >= 1000) {
+    finderFlip = now;
+    finderHigh = !finderHigh;
+    digitalWrite(POT_PIN, finderHigh ? HIGH : LOW);
+  }
+}
+
+static void setDialMode(bool on) {
+  dialMode = on;
+  powerDial(on);
+  prefs.putBool("dial", on);
+  Serial.printf("[sunshine] sun dial %s\n", on ? "ON (knob on G" STR(POT_PIN) ")" : "off: light sensor");
+  showToast(on ? "Sun dial on: turn the knob" : "Sun dial off: light sensor");
+}
+
 /** Find a DLight at either address on the current pins and start continuous high-res mode. */
 static bool findDlightHere() {
   for (uint8_t addr : {DLIGHT_ADDR, DLIGHT_ADDR_ALT}) {
@@ -232,15 +324,16 @@ static void checkPanel(uint32_t now) {
     if (!M5.Ex_I2C.scanID(dlightAddr, DLIGHT_I2C_HZ)) {
       dlightOk = false;
       Serial.println("[sunshine] DLight disconnected");
-      showToast("Solar panel disconnected");
+      showToast(alsOk ? "DLight out: using built-in sensor" : "Solar panel disconnected");
     }
   } else if (now - lastProbe >= PANEL_PROBE_MS) {
     lastProbe = now;
+    if (!alsOk) alsOk = alsStart();
     if (findDlight()) {
       dlightOk = true;
       Serial.printf("[sunshine] DLight connected at 0x%02X on Port %c\n", dlightAddr, panelPort);
       showToast(panelPort == 'A' ? "Solar panel connected" : panelPort == 'B' ? "Solar panel connected (Port B)" : "Solar panel connected (Port C)");
-    } else if (now - lastScanLog >= 10000) {
+    } else if (!alsOk && now - lastScanLog >= 10000) {
       lastScanLog = now;
       scanPortA();  // still missing: say what is (or isn't) on the port
     }
@@ -248,14 +341,20 @@ static void checkPanel(uint32_t now) {
 }
 
 static void sense(float dtSec) {
-  if (dlightOk) {
+  if (dialMode) {
+    lux = finderUntil ? 0 : readDial() * luxFullDial;  // the dial pin is an output while finding
+  } else if (dlightOk) {
     float v;
     if (bhRead(dlightAddr, v)) lux = v;
     else dlightOk = false;  // read error: treat as unplugged until the probe finds it again
+  } else if (alsOk) {
+    float v;
+    if (alsRead(v)) lux = v;
+    else alsOk = false;
   }
-  // No panel, no solar: never carry an old reading forward or make one up.
-  if (!dlightOk) lux = 0;
-  pvW = dlightOk ? pvWatts(site.kwp, irradianceFromLux(lux, luxFull)) : 0;
+  // No sensor, no solar: never carry an old reading forward or make one up.
+  if (!panelOk()) lux = 0;
+  pvW = panelOk() ? pvWatts(site.kwp, irradianceFromLux(lux, fullLux())) : 0;
   loadW = 0;
   for (int i = 0; i < site.applianceCount; i++)
     if (site.appliances[i].on) loadW += site.appliances[i].watts;
@@ -268,7 +367,7 @@ static void sense(float dtSec) {
 static void sendTelemetry() {
   char body[320];
   int n = snprintf(body, sizeof(body), "{\"d\":\"%s\",\"pW\":%d,\"cW\":%d,\"gW\":%d,\"lux\":%d,\"flags\":%d", deviceId,
-                   (int)lroundf(pvW), (int)lroundf(loadW), (int)lroundf(gridW), (int)lroundf(lux), dlightOk ? 0 : FLAG_NO_PANEL);
+                   (int)lroundf(pvW), (int)lroundf(loadW), (int)lroundf(gridW), (int)lroundf(lux), panelOk() ? 0 : FLAG_NO_PANEL);
   if (site.batteryKwh > 0) {
     float soc = socWh / (site.batteryKwh * 1000.0f) * 100.0f;
     n += snprintf(body + n, sizeof(body) - n, ",\"bW\":%d,\"soc\":%.1f", (int)lroundf(battW), soc);
@@ -288,20 +387,21 @@ static bool linkLive() { return lastHttp == 200 && millis() - lastAckAt < 3 * TE
 // ---------- calibrate sun (spec §11.4) ----------
 
 static void calibrateSun() {
-  if (!dlightOk) return showToast("Connect a solar panel first");
-  // Average a short burst so one flicker doesn't set full sun.
+  if (dialMode) return showToast("Dial on: the knob sets the sun");
+  if (!panelOk()) return showToast("Connect a solar panel first");
+  // Average a short burst so one flicker doesn't set full sun. Each sensor keeps its own value.
   float sum = 0;
   int got = 0;
   for (int i = 0; i < 8; i++) {
     float v;
-    if (bhRead(dlightAddr, v) && v > 0) sum += v, got++;
-    delay(130);
+    if ((dlightOk ? bhRead(dlightAddr, v) : alsRead(v)) && v > 0) sum += v, got++;
+    delay(dlightOk ? 130 : 520);  // the built-in sensor updates every 500 ms
   }
   if (got == 0 || sum / got < 50) return showToast("Too dark to calibrate");
-  luxFull = sum / got;
-  prefs.putFloat("luxFull", luxFull);
+  fullLux() = sum / got;
+  prefs.putFloat(dlightOk ? "luxFull" : "luxFullAls", fullLux());
   char msg[48];
-  snprintf(msg, sizeof(msg), "Full sun = %d lux", (int)luxFull);
+  snprintf(msg, sizeof(msg), "Full sun = %d lux", (int)fullLux());
   showToast(msg);
 }
 
@@ -393,6 +493,22 @@ static void draw() {
   canvas.fillScreen(C_BG);
   char buf[64];
 
+  if (finderUntil) {  // pin finder: instructions only, big and plain
+    canvas.setTextDatum(middle_center);
+    canvas.setTextColor(C_SOLAR);
+    drawFit("PIN FINDER", 160, 30, 300, &fonts::FreeSansBold12pt7b, &fonts::FreeSansBold9pt7b);
+    canvas.setTextColor(C_TEXT);
+    drawFit("Meter on 20 V DC, black probe on GND", 160, 70, 300, &fonts::FreeSans9pt7b, &fonts::Font2);
+    drawFit("Steady 3.3 V = pot outer leg (G" STR(POT_VCC_PIN) ")", 160, 105, 300, &fonts::FreeSans9pt7b, &fonts::Font2);
+    drawFit("Flips 0 / 3.3 V = pot middle leg (G" STR(POT_PIN) ")", 160, 135, 300, &fonts::FreeSans9pt7b, &fonts::Font2);
+    drawFit("GND = pot other outer leg", 160, 165, 300, &fonts::FreeSans9pt7b, &fonts::Font2);
+    canvas.setTextColor(finderHigh ? C_SOLAR : C_MUTED);
+    snprintf(buf, sizeof(buf), "G%d now %s   (tap to finish)", POT_PIN, finderHigh ? "3.3 V" : "0 V");
+    drawFit(buf, 160, 205, 300, &fonts::FreeSans9pt7b, &fonts::Font2);
+    present();
+    return;
+  }
+
   // Header: customer, site line, link status. Everything stays inside 6..314 px.
   bool ok = linkLive();
   const char* state = ok ? "live (usb)" : lastHttp == 0 ? "no bridge" : "api?";
@@ -418,7 +534,7 @@ static void draw() {
     canvas.setFont(&fonts::Font0);
     canvas.setTextColor(C_MUTED);
     canvas.drawString("laptop: pnpm usb-bridge -- --site <id>", 160, 124);
-    if (!dlightOk) {
+    if (!panelOk()) {
       canvas.setTextColor(C_BAD);
       canvas.drawString("No solar panel: plug the DLight into Port A", 160, 140);
     }
@@ -427,7 +543,7 @@ static void draw() {
   }
 
   // Sun: radius and colour follow simulated irradiance (a grey dot when there's no panel).
-  float g = dlightOk ? irradianceFromLux(lux, luxFull) / 1000.0f : 0;
+  float g = panelOk() ? irradianceFromLux(lux, fullLux()) / 1000.0f : 0;
   int r = 6 + (int)(14 * g);
   uint16_t sun = M5.Display.color565(80 + (int)(175 * g), 80 + (int)(130 * g), 80 - (int)(60 * g));
   canvas.fillCircle(30, 61, r, sun);
@@ -442,7 +558,7 @@ static void draw() {
   canvas.setFont(&fonts::Font0);
   canvas.setTextColor(C_MUTED);
   canvas.drawString("SOLAR NOW", 62, 41);
-  if (dlightOk) {
+  if (panelOk()) {
     canvas.setTextColor(C_SOLAR);
     fmtPower(buf, sizeof(buf), pvW);
     drawFit(buf, 62, 52, 130, &fonts::FreeSansBold12pt7b, &fonts::FreeSansBold9pt7b);
@@ -459,7 +575,9 @@ static void draw() {
   canvas.setFont(&fonts::Font0);
   canvas.setTextColor(C_MUTED);
   canvas.setTextDatum(top_right);
-  if (dlightOk) snprintf(buf, sizeof(buf), "lux %d / %d", (int)lux, (int)luxFull);
+  if (dialMode) snprintf(buf, sizeof(buf), "dial %d%%", (int)lroundf(lux / luxFullDial * 100));
+  else if (dlightOk) snprintf(buf, sizeof(buf), "lux %d / %d", (int)lux, (int)luxFull);
+  else if (alsOk) snprintf(buf, sizeof(buf), "built-in %d / %d lux", (int)lux, (int)luxFullAls);
   else snprintf(buf, sizeof(buf), "no panel");
   canvas.drawString(buf, 314, 44);
   snprintf(buf, sizeof(buf), "sent %lu", (unsigned long)sent);
@@ -531,6 +649,11 @@ void setup() {
 
   prefs.begin("sunshine", false);
   luxFull = prefs.getFloat("luxFull", LUX_FULL_DEFAULT);
+  luxFullAls = prefs.getFloat("luxFullAls", LUX_FULL_DEFAULT);
+  dialMode = prefs.getBool("dial", false);
+  powerDial(dialMode);
+  analogReadResolution(12);
+  analogSetPinAttenuation(POT_PIN, ADC_11db);  // full 0–3.3 V range
 
   // Port A: make sure its 5 V is on (it powers the DLight), then open M5Unified's bus on the
   // board's own Port A pins. Fall back to the CoreS3 pins if the board didn't set any.
@@ -542,9 +665,12 @@ void setup() {
   }
   usePins(portASda, portAScl);
   dlightOk = findDlight();
-  scanPortA();
-  Serial.printf("[sunshine] %s DLight %s, full sun %.0f lux, screen %dx%d\n", deviceId, dlightOk ? "ok" : "MISSING",
-                luxFull, (int)M5.Display.width(), (int)M5.Display.height());
+  if (!dlightOk) scanPortA();
+  alsOk = alsStart();
+  Serial.printf("[sunshine] %s light source: %s, full sun %.0f lux, screen %dx%d\n", deviceId,
+                dialMode ? "sun dial (G" STR(POT_PIN) ")" : dlightOk ? "DLight" : alsOk ? "built-in sensor" : "NONE",
+                panelOk() ? fullLux() : 0.0f,
+                (int)M5.Display.width(), (int)M5.Display.height());
 
   draw();
 }
@@ -555,6 +681,13 @@ void loop() {
 
   readBridge();
   checkPanel(now);
+  runPinFinder(now);
+  // Before the bridge sends a site, a hold anywhere starts the pin finder (no bridge needed).
+  if (!site.loaded) {
+    auto t = M5.Touch.getDetail();
+    if (t.wasHold()) startPinFinder(now);
+    else if (t.wasClicked() && finderUntil) stopPinFinder();
+  }
   // Say hello until the bridge sends the site down.
   if (!site.loaded && now - lastHello >= HELLO_INTERVAL_MS) {
     lastHello = now;
@@ -565,12 +698,18 @@ void loop() {
     auto t = M5.Touch.getDetail();
     int lx, ly;
     toLayout(t.x, t.y, lx, ly);
+    bool onSolar = hitSlot(lx, ly) < 0 && ly >= 36 && ly < 90 && lx < 200;
     if (t.wasHold() && hitSlot(lx, ly) == 5) {
       calibrateSun();
+    } else if (t.wasHold() && onSolar) {
+      startPinFinder(now);
+    } else if (t.wasClicked() && finderUntil) {
+      stopPinFinder();
     } else if (t.wasClicked()) {
       int slot = hitSlot(lx, ly);
       if (slot >= 0 && slot < site.applianceCount) site.appliances[slot].on = !site.appliances[slot].on;
       else if (slot == 5) showToast("Hold to calibrate full sun");
+      else if (slot < 0 && ly >= 36 && ly < 90 && lx < 200) setDialMode(!dialMode);  // tap SOLAR NOW
     }
 
     if (now - lastSense >= SENSE_INTERVAL_MS) {

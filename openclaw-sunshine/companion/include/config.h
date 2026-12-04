@@ -13,6 +13,24 @@
 // How often to look for a DLight that was plugged in (or pulled out) while running.
 #define PANEL_PROBE_MS 2000
 
+// The CoreS3's built-in ambient light sensor (LTR-553) on the internal bus: the fallback "sun".
+#define ALS_ADDR 0x23
+#define ALS_I2C_HZ 400000
+
+// Sun dial: a potentiometer (e.g. B50K) on the back header. Middle leg (wiper) → POT_PIN,
+// outer legs → 3.3 V and GND (never 5 V: the ESP32-S3 pins are 3.3 V only). Must be an ADC1
+// pin (G1–G10); G5, G6 and G7 also work. Tap "SOLAR NOW" on screen to switch dial ↔ sensor.
+#define POT_PIN 10
+// No 3.3 V pin on the back header: this GPIO is driven HIGH (3.3 V) to power the pot's
+// top leg in dial mode. A 50k pot draws ~66 µA, far within a GPIO's limit.
+#define POT_VCC_PIN 5
+#define POT_DEADBAND 0.02f
+// Pin finder (hold SOLAR NOW): POT_VCC_PIN steady 3.3 V, POT_PIN flips 0 ↔ 3.3 V every second,
+// so a multimeter on DC volts can tell which header pins they are. Ends after this long or on a tap.
+#define PIN_FINDER_MS 120000
+#define STR_(x) #x
+#define STR(x) STR_(x)  // the last 2% at each end snaps to night / full sun
+
 // Lux that counts as full sun until "Calibrate sun" stores a venue value (spec §11.4).
 #define LUX_FULL_DEFAULT 20000.0f
 

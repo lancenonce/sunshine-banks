@@ -35,6 +35,20 @@ CREATE TABLE IF NOT EXISTS agreements (
   terms        TEXT NOT NULL,
   state        TEXT NOT NULL
 );
+-- Work cards (visible work): what a tool did and the numbers behind it. hash = sha256 of body.
+CREATE TABLE IF NOT EXISTS work_cards (
+  card_id    TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  requester  TEXT,
+  tool       TEXT NOT NULL,
+  hash       TEXT NOT NULL,
+  body       TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS work_card_refs (
+  ref     TEXT NOT NULL,
+  card_id TEXT NOT NULL,
+  PRIMARY KEY (ref, card_id)
+);
 CREATE TABLE IF NOT EXISTS agreement_epochs (
   agreement_id TEXT    NOT NULL,
   k            INTEGER NOT NULL,

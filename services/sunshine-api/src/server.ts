@@ -18,6 +18,7 @@ import { CommandQueue, LinkCodes } from "./remote.js";
 import { registerTelemetryRoutes } from "./routes-telemetry.js";
 import { SiteStore, type SiteInfo } from "./sites.js";
 import { TelemetryStore } from "./telemetry.js";
+import { registerWorkCardRoutes, WorkCardStore } from "./workcards.js";
 
 export interface BuildOptions {
   env: ApiEnv;
@@ -136,6 +137,7 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
   registerTelemetryRoutes(app, telemetry, commands, performanceNow);
   registerSiteRoutes(app, { sites, telemetry, quotes: state.quotes, commands, agreements });
   registerAgreementRoutes(app, agreements);
+  registerWorkCardRoutes(app, new WorkCardStore(db));
   registerRemoteRoutes(app, {
     sites,
     telemetry,

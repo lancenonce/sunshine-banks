@@ -3,6 +3,7 @@
  * number comes from the API, and every chain action is signed server-side (spec §7B).
  */
 import type { SunshinePluginConfig } from "./config.js";
+import type { WorkCard, WorkCardDraft } from "./workcards.js";
 
 export class SunshineApiError extends Error {
   constructor(
@@ -193,6 +194,19 @@ export class SunshineClient {
 
   poolReport(signal?: AbortSignal) {
     return this.request<PoolReport>("GET", "/pool/report", undefined, signal);
+  }
+
+  // Work cards: stored by the API (hashed), scoped to the requester that caused them.
+  saveWorkCard(card: WorkCardDraft, requester?: string, signal?: AbortSignal) {
+    return this.request<WorkCard>("POST", "/workcards", card, signal, requester);
+  }
+
+  workCard(idOrRef: string, requester?: string, signal?: AbortSignal) {
+    return this.request<WorkCard>("GET", `/workcards/${encodeURIComponent(idOrRef)}`, undefined, signal, requester);
+  }
+
+  recentWorkCards(requester?: string, signal?: AbortSignal) {
+    return this.request<{ cards: WorkCard[] }>("GET", "/workcards", undefined, signal, requester);
   }
 
   // Write actions (optional tools). The API answers 501 until the chain lands (step 3.6).

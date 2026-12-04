@@ -6,6 +6,7 @@ import { createPoolTool } from "./tools/pool.js";
 import { createQuoteTool } from "./tools/quote.js";
 import { createRemoteTools, REMOTE_TOOL_NAMES } from "./tools/remote.js";
 import { createWriteTools, WRITE_TOOL_NAMES } from "./tools/writes.js";
+import { CARD_NAMESPACE, createWorkCardHandlers, type NoticeRuntime, type TelegramTapCtx } from "./workcard-hooks.js";
 
 export default definePluginEntry({
   id: "sunshine",
@@ -27,6 +28,21 @@ export default definePluginEntry({
       names: [...WRITE_TOOL_NAMES],
       optional: true,
       workspaceAccess: false,
+    });
+    // Visible work: a card after each Sunshine Banks tool call, with Show math / Why? buttons.
+    const cards = createWorkCardHandlers({ client, runtime: api.runtime.system as unknown as NoticeRuntime, log: api.logger });
+    api.on("after_tool_call", (event, ctx) => cards.afterToolCall(event, ctx));
+    api.registerInteractiveHandler({
+      channel: "telegram",
+      namespace: CARD_NAMESPACE,
+      handler: (ctx: unknown) => cards.onTelegramTap(ctx as TelegramTapCtx),
+    });
+    api.registerCommand({
+      name: "why",
+      description: "Explain a Sunshine Banks decision: /why, or /why <quote or card id>",
+      acceptsArgs: true,
+      requireAuth: false,
+      handler: (ctx) => cards.whyCommand(ctx),
     });
     api.logger.info(`sunshine: tools registered against ${cfg.apiBaseUrl}`);
   },
