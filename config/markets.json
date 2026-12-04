@@ -21,7 +21,11 @@
     "kwpStep": 0.25,
     "maxDepositShare": 0.3,
     "daysPerMonth": 30,
-    "weeksPerMonth": 4.33
+    "weeksPerMonth": 4.33,
+    "epoch": {
+      "demoSeconds": 60,
+      "productionSeconds": 2592000
+    }
   },
   "markets": {
     "RW": {

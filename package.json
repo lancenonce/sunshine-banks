@@ -3,12 +3,16 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.8.1",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "build": "pnpm -r build",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "customer": "pnpm --silent --filter @sunshine/scripts customer",
+    "sim": "pnpm --silent --filter @sunshine/scripts sim"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

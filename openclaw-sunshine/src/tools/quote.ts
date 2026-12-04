@@ -62,7 +62,7 @@ export function quoteText(r: QuoteResponse): string {
 export function createQuoteTool(client: SunshineClient) {
   return {
     name: "sunshine_quote",
-    label: "Sunshine quote",
+    label: "Sunshine Banks quote",
     description: QUOTE_DESCRIPTION,
     parameters: QuoteParams,
     async execute(_toolCallId: string, params: QuoteParamsT, signal?: AbortSignal): Promise<ToolResult<QuoteDetails | { ok: false; error: string }>> {

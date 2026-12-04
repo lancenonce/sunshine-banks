@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findCity, loadFromAppliance, loadMarkets, marketConfig, validateMarkets } from "../src/index.js";
+import { findCity, loadFromAppliance, loadMarkets, marketConfig, validateMarkets, epochSeconds } from "../src/index.js";
 
 describe("markets config", () => {
   it("loads and validates the repo config", () => {
@@ -36,5 +36,13 @@ describe("markets config", () => {
     const bad = structuredClone(loadMarkets()) as any;
     bad.markets.NG.fxLocalPerUsd = "1500";
     expect(() => validateMarkets(bad)).toThrow(/markets\.NG\.fxLocalPerUsd/);
+  });
+
+  it("compresses one billing month to 60 s in demo mode", () => {
+    const file = loadMarkets();
+    expect(epochSeconds(file)).toBe(60);
+    expect(epochSeconds(file, { demo: false })).toBe(30 * 24 * 3600);
+    expect(epochSeconds(file, { env: { EPOCH_SECONDS: "300" } })).toBe(300);
+    expect(epochSeconds(file, { env: { EPOCH_SECONDS: "nope" } })).toBe(60);
   });
 });

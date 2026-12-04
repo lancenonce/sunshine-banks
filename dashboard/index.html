@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sunshine Banks · customers</title>
+  <link rel="stylesheet" href="/dashboard/dashboard.css">
+</head>
+<body>
+  <main class="viz-root">
+    <header class="top">
+      <div>
+        <h1>☀️ Sunshine Banks</h1>
+        <p class="sub">Customer solar systems, live · weather-attested financing</p>
+      </div>
+      <div class="conn" id="conn" role="status" aria-live="polite">
+        <span class="dot" aria-hidden="true"></span><span class="label">Connecting…</span>
+      </div>
+    </header>
+    <section class="sites" id="sites" aria-label="Customers"></section>
+    <p class="empty-state" id="empty" hidden>No customers yet. A card appears here when a customer accepts a quote, or when you register one with <code>pnpm customer</code>.</p>
+  </main>
+
+  <template id="site-card">
+    <article class="card">
+      <header class="card-head">
+        <div>
+          <h2 class="site-name"></h2>
+          <p class="site-meta"></p>
+        </div>
+        <span class="status" role="status"><span class="status-icon" aria-hidden="true"></span><span class="status-label"></span></span>
+      </header>
+
+      <div class="tiles">
+        <div class="tile"><span class="tile-label">Solar now</span><span class="tile-value" data-k="pv">–</span></div>
+        <div class="tile"><span class="tile-label">Load now</span><span class="tile-value" data-k="load">–</span></div>
+        <div class="tile"><span class="tile-label" data-k="grid-label">Grid</span><span class="tile-value" data-k="grid">–</span></div>
+        <div class="tile"><span class="tile-label">Made today</span><span class="tile-value" data-k="made">–</span></div>
+        <div class="tile"><span class="tile-label">Solar self-used</span><span class="tile-value" data-k="self">–</span></div>
+      </div>
+
+      <figure class="chart">
+        <figcaption>
+          <span class="chart-title">Power, last 15 minutes (W)</span>
+          <span class="legend">
+            <span class="key"><span class="swatch s1" aria-hidden="true"></span>Solar</span>
+            <span class="key"><span class="swatch s2" aria-hidden="true"></span>Load</span>
+          </span>
+        </figcaption>
+        <div class="plot">
+          <svg class="svg" role="img" aria-label="Solar and load power over the last 15 minutes"></svg>
+          <div class="tooltip" hidden></div>
+        </div>
+        <details class="table-view">
+          <summary>Table view</summary>
+          <table><thead><tr><th>Time</th><th>Solar (W)</th><th>Load (W)</th><th>Grid (W)</th></tr></thead><tbody></tbody></table>
+        </details>
+      </figure>
+    </article>
+  </template>
+
+  <script type="module" src="/dashboard/dashboard.js"></script>
+</body>
+</html>

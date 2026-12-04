@@ -1,0 +1,6 @@
+{
+  "name": "@sunshine/dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Judges' dashboard (spec §8.3). Static files served by sunshine-api at /."
+}

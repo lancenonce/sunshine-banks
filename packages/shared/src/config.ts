@@ -22,6 +22,8 @@ export function validateMarkets(raw: unknown): MarketsFile {
   for (const key of ["prDesign", "costOfFunds", "servicing", "sereelFee", "defaultRoofMaxKwp", "kwpStep", "maxDepositShare"] as const) {
     assertNumber(f.global[key], `global.${key}`);
   }
+  assertNumber(f.global.epoch?.demoSeconds, "global.epoch.demoSeconds");
+  assertNumber(f.global.epoch?.productionSeconds, "global.epoch.productionSeconds");
   for (const m of MARKETS) {
     const c = f.markets[m];
     if (!c) throw new Error(`markets.json: missing market ${m}`);
@@ -77,4 +79,14 @@ export function loadFromAppliance(
   const d = applianceDefault(name, file);
   if (!d) throw new Error(`Unknown appliance "${name}"`);
   return { name, watts: d.watts, hoursPerDay: d.hoursPerDay, daytimeShare: d.daytimeShare, count: 1, ...overrides };
+}
+
+/**
+ * Length of one epoch (one billing month) in seconds. Demo mode compresses a month to
+ * global.epoch.demoSeconds (60 s); EPOCH_SECONDS in the environment overrides both.
+ */
+export function epochSeconds(file: MarketsFile, opts: { demo?: boolean; env?: NodeJS.ProcessEnv } = {}): number {
+  const override = Number(opts.env?.EPOCH_SECONDS);
+  if (Number.isFinite(override) && override > 0) return override;
+  return (opts.demo ?? true) ? file.global.epoch.demoSeconds : file.global.epoch.productionSeconds;
 }

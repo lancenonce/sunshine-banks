@@ -5,7 +5,7 @@ import { createQuoteTool } from "./tools/quote.js";
 
 export default definePluginEntry({
   id: "sunshine",
-  name: "Sunshine",
+  name: "Sunshine Banks",
   description: "Weather-attested solar financing",
   register(api) {
     const cfg = readConfig(api.pluginConfig);

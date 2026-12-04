@@ -82,14 +82,14 @@ export class SunshineClient {
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
     } catch (e) {
-      throw new SunshineApiError(`Sunshine service unreachable (${(e as Error).message})`, 0);
+      throw new SunshineApiError(`Sunshine Banks service unreachable (${(e as Error).message})`, 0);
     }
     const text = await res.text();
     let json: unknown;
     try {
       json = text ? JSON.parse(text) : undefined;
     } catch {
-      throw new SunshineApiError(`Sunshine service returned invalid JSON (HTTP ${res.status})`, res.status);
+      throw new SunshineApiError(`Sunshine Banks service returned invalid JSON (HTTP ${res.status})`, res.status);
     }
     if (!res.ok) {
       const msg = (json as { error?: string } | undefined)?.error ?? `HTTP ${res.status}`;

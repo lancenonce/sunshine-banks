@@ -21,6 +21,8 @@ export interface GlobalConfig {
   maxDepositShare: number;
   daysPerMonth: number;
   weeksPerMonth: number;
+  /** One epoch = one billing month. Demo compresses it (spec §6: EPOCH_SECONDS). */
+  epoch: { demoSeconds: number; productionSeconds: number };
 }
 
 export interface GeneratorConfig {

@@ -1,20 +1,13 @@
-import type { Market, MarketsFile, Telemetry } from "@sunshine/shared";
+import type { MarketsFile, Telemetry } from "@sunshine/shared";
+import type { SiteInfo, SiteStore } from "./sites.js";
+
+export type { SiteInfo };
 
 /** Gaps longer than this are not integrated (device offline, not "producing for an hour"). */
 const MAX_GAP_SEC = 60;
 /** A site is "online" if it reported within this window. */
 export const ONLINE_WINDOW_SEC = 30;
 const RECENT_LIMIT = 360; // 1 h at 10 s, 12 min at 2 s
-
-export interface SiteInfo {
-  siteId: string;
-  market: Market;
-  city: string;
-  lat: number;
-  lon: number;
-  /** Virtual array size the demo device simulates (spec §11.4). */
-  kwp: number;
-}
 
 export interface Reading extends Telemetry {
   siteId: string;
@@ -58,7 +51,6 @@ export function localDate(unixSec: number, utcOffsetHours: number): string {
 
 /** In-memory live telemetry; persistence arrives with SQLite in step 2.3. */
 export class TelemetryStore {
-  private sites = new Map<string, SiteInfo>();
   private last = new Map<string, Reading>();
   private day = new Map<string, DayTotals>();
   private recent = new Map<string, Reading[]>();
@@ -67,28 +59,24 @@ export class TelemetryStore {
 
   constructor(
     private readonly file: MarketsFile,
+    private readonly sites: SiteStore,
     private readonly now: () => number = () => Date.now() / 1000,
-  ) {
-    for (const m of Object.values(file.markets)) {
-      const city = file.cities[m.demoSite.city];
-      if (!city) continue;
-      this.sites.set(m.demoSite.siteId, {
-        siteId: m.demoSite.siteId,
-        market: city.market,
-        city: city.label,
-        lat: city.lat,
-        lon: city.lon,
-        kwp: m.demoSite.kwpVirtual,
-      });
-    }
-  }
+  ) {}
 
   listSites(): SiteInfo[] {
-    return [...this.sites.values()];
+    return this.sites.list();
   }
 
   getSite(siteId: string): SiteInfo | undefined {
     return this.sites.get(siteId);
+  }
+
+  /** Drop a removed site's readings and totals. */
+  forget(siteId: string): void {
+    this.last.delete(siteId);
+    this.day.delete(siteId);
+    this.recent.delete(siteId);
+    this.devices.delete(siteId);
   }
 
   onReading(fn: (live: SiteLive, reading: Reading) => void): () => void {

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "sim": "tsx device-sim.ts",
+    "customer": "tsx --env-file-if-exists=../.env customer.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

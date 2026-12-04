@@ -15,6 +15,13 @@ async function makeApp(apiToken = "") {
     now: () => clock,
   });
   await app.ready();
+  const reg = await app.inject({
+    method: "POST",
+    url: "/sites",
+    headers: apiToken ? { authorization: `Bearer ${apiToken}` } : {},
+    payload: { customerName: "Ada", city: "lagos", kwp: 2, batteryKwh: 5 },
+  });
+  expect(reg.json().site.siteId).toBe("lagos-001");
   return { app, tick: (sec: number) => (clock += sec) };
 }
 
@@ -78,10 +85,11 @@ describe("POST /telemetry and /sites/:id/live", () => {
     expect((await app.inject({ method: "GET", url: "/sites/mars-001/live" })).statusCode).toBe(404);
   });
 
-  it("lists the demo sites", async () => {
+  it("lists registered customers only", async () => {
     const { app } = await makeApp();
     const { sites } = (await app.inject({ method: "GET", url: "/sites" })).json();
-    expect(sites.map((s: { siteId: string }) => s.siteId).sort()).toEqual(["kigali-001", "lagos-001"]);
+    expect(sites).toHaveLength(1);
+    expect(sites[0]).toMatchObject({ siteId: "lagos-001", customer: { name: "Ada" }, city: "Lagos", kwp: 2, batteryKwh: 5 });
   });
 
   it("keeps telemetry and site reads open when API auth is on, but not /quote", async () => {
@@ -117,5 +125,18 @@ describe("localDate", () => {
     const lateUtc = Date.UTC(2026, 11, 4, 23, 30) / 1000;
     expect(localDate(lateUtc, 0)).toBe("2026-12-04");
     expect(localDate(lateUtc, 1)).toBe("2026-12-05");
+  });
+});
+
+describe("dashboard", () => {
+  it("serves the page and its assets without auth, and nothing else", async () => {
+    const { app } = await makeApp("s3cret");
+    const page = await app.inject({ method: "GET", url: "/" });
+    expect(page.statusCode).toBe(200);
+    expect(page.headers["content-type"]).toMatch(/text\/html/);
+    expect(page.body).toContain("Sunshine");
+    expect((await app.inject({ method: "GET", url: "/dashboard/dashboard.js" })).headers["content-type"]).toMatch(/javascript/);
+    expect((await app.inject({ method: "GET", url: "/dashboard/..%2F..%2F.env" })).statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", url: "/dashboard/package.json" })).statusCode).toBe(404);
   });
 });

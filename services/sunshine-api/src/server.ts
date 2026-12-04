@@ -7,7 +7,10 @@ import { ClimatologyService, type Fetcher } from "./climatology.js";
 import type { ApiEnv } from "./env.js";
 import { QuoteStore } from "./quotes.js";
 import { registerQuoteRoutes } from "./routes-quote.js";
+import { registerDashboardRoutes } from "./routes-dashboard.js";
+import { registerSiteRoutes } from "./routes-sites.js";
 import { registerTelemetryRoutes } from "./routes-telemetry.js";
+import { SiteStore } from "./sites.js";
 import { TelemetryStore } from "./telemetry.js";
 
 export interface BuildOptions {
@@ -23,6 +26,7 @@ export interface AppState {
   file: MarketsFile;
   quotes: QuoteStore;
   climatology: ClimatologyService;
+  sites: SiteStore;
   telemetry: TelemetryStore;
   /** Live FX overrides set by /demo/fx (step 3.8). */
   fx: Partial<Record<Market, number>>;
@@ -31,6 +35,7 @@ export interface AppState {
 export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyInstance; state: AppState }> {
   const app = Fastify({ logger: opts.logger ?? false });
   const file = opts.file ?? loadMarkets();
+  const sites = new SiteStore(file, join(opts.env.dataDir, "sites.json"));
   const state: AppState = {
     file,
     quotes: new QuoteStore(),
@@ -40,7 +45,8 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
       fetcher: opts.fetcher,
       log: (m) => app.log.warn(m),
     }),
-    telemetry: new TelemetryStore(file, opts.now),
+    sites,
+    telemetry: new TelemetryStore(file, sites, opts.now),
     fx: {},
   };
 
@@ -50,7 +56,8 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
   const PUBLIC = new Set(["/health", "/telemetry", "/ws"]);
   app.addHook("onRequest", async (req, reply) => {
     const path = req.url.split("?")[0] ?? req.url;
-    if (!opts.env.apiToken || PUBLIC.has(path) || req.method === "GET" && path.startsWith("/sites")) return;
+    const publicRead = req.method === "GET" && (path === "/" || path.startsWith("/dashboard/") || path.startsWith("/sites"));
+    if (!opts.env.apiToken || PUBLIC.has(path) || publicRead) return;
     if (req.headers.authorization !== `Bearer ${opts.env.apiToken}`) {
       return reply.code(401).send({ error: "unauthorised" });
     }
@@ -78,6 +85,8 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
 
   registerQuoteRoutes(app, { file, climatology: state.climatology, quotes: state.quotes, fxLocalPerUsd: (m) => state.fx[m] });
   registerTelemetryRoutes(app, state.telemetry);
+  registerSiteRoutes(app, { sites, telemetry: state.telemetry, quotes: state.quotes });
+  registerDashboardRoutes(app);
 
   return { app, state };
 }

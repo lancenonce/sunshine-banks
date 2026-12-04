@@ -3,7 +3,7 @@ name: sunshine-borrower
 description: Interview a household or shop owner in Rwanda or Nigeria about their power spend and appliances, get a solar quote from sunshine_quote, and present it exactly.
 ---
 
-# Sunshine borrower intake
+# Sunshine Banks borrower intake
 
 ## What to collect (one short question at a time)
 
