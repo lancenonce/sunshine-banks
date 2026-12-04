@@ -7,3 +7,7 @@ packages:
 
 allowBuilds:
   esbuild: true
+
+# light-my-request >=6.8 needs cookie@2 (ESM-only), which Node <22.12 cannot require().
+overrides:
+  light-my-request: 6.6.0

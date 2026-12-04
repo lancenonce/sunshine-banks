@@ -1,0 +1,19 @@
+{
+  "name": "@sunshine/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "sunshine-api: pricing, agreements, telemetry and demo controls (spec §8.1).",
+  "main": "./dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
+    "start": "node --env-file-if-exists=../../.env dist/main.js"
+  },
+  "dependencies": {
+    "@sunshine/pricing": "workspace:*",
+    "@sunshine/shared": "workspace:*",
+    "fastify": "^5.2.0"
+  }
+}
