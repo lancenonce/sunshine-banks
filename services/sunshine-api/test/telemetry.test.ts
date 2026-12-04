@@ -19,7 +19,7 @@ async function makeApp(apiToken = "") {
     method: "POST",
     url: "/sites",
     headers: apiToken ? { authorization: `Bearer ${apiToken}` } : {},
-    payload: { customerName: "Ada", city: "lagos", kwp: 2, batteryKwh: 5 },
+    payload: { customerName: "Ada", city: "lagos", kwp: 2, batteryKwh: 5, paymentLocal: 30_000, costPerKwhLocal: 700 },
   });
   expect(reg.json().site.siteId).toBe("lagos-001");
   return { app, tick: (sec: number) => (clock += sec) };
@@ -97,6 +97,62 @@ describe("POST /telemetry and /sites/:id/live", () => {
     expect((await app.inject({ method: "POST", url: "/telemetry", payload: reading() })).statusCode).toBe(200);
     expect((await app.inject({ method: "GET", url: "/sites/lagos-001/live" })).statusCode).toBe(200);
     expect((await app.inject({ method: "POST", url: "/quote", payload: {} })).statusCode).toBe(401);
+  });
+});
+
+describe("savings and the billing month (60 s in the demo)", () => {
+  it("values solar the home used at the customer's cost per kWh", async () => {
+    const { app, tick } = await makeApp();
+    // Load 700 W fully covered by solar for 36 s → 7 Wh from solar, no import.
+    await app.inject({ method: "POST", url: "/telemetry", payload: reading() });
+    tick(36);
+    await app.inject({ method: "POST", url: "/telemetry", payload: reading() });
+    let live = (await app.inject({ method: "GET", url: "/sites/lagos-001/live" })).json();
+    expect(live.today.whFromSolar).toBeCloseTo(7);
+    expect(live.today.savedLocal).toBeCloseTo(0.007 * 700);
+    // Night: 500 W imported of 700 W load → only 200 W came from the battery.
+    tick(36);
+    await app.inject({ method: "POST", url: "/telemetry", payload: reading({ pW: 0, gW: 500, bW: -200, soc: 60 }) });
+    tick(36);
+    await app.inject({ method: "POST", url: "/telemetry", payload: reading({ pW: 0, gW: 500, bW: -200, soc: 59 }) });
+    live = (await app.inject({ method: "GET", url: "/sites/lagos-001/live" })).json();
+    expect(live.last.soc).toBe(59);
+    expect(live.today.whFromSolar).toBeLessThan(live.today.whConsumed);
+  });
+
+  it("accrues the month's saving with measured sun and rolls over each epoch", async () => {
+    const { app, tick } = await makeApp();
+    // Line the clock up with an epoch boundary so the month is predictable.
+    tick(60 - (NOON_LAGOS % 60));
+    const refW = 2 * 765; // 2 kWp × normal-sun watts per kWp
+    const sunny = reading({ pW: refW, cW: 380, gW: 0 });
+    await app.inject({ method: "POST", url: "/telemetry", payload: sunny });
+    for (let i = 0; i < 6; i++) {
+      tick(10);
+      await app.inject({ method: "POST", url: "/telemetry", payload: sunny });
+    }
+    // A month of normal sun earns the full expected saving. The last interval (50–60 s) closed
+    // in the next epoch, so this month has 50 s of data: coverage 5/6, but no lost saving.
+    let live = (await app.inject({ method: "GET", url: "/sites/lagos-001/live" })).json();
+    const expected = live.month.expectedSavingLocal;
+    expect(live.lastMonth.sunIndex).toBeCloseTo(1);
+    expect(live.lastMonth.coverage).toBeCloseTo(50 / 60);
+    expect(live.lastMonth.savedLocal).toBeCloseTo(expected);
+    // The open month fills with elapsed time: 0 s in, nothing saved yet.
+    expect(live.month.savedLocal).toBeCloseTo(0);
+    expect(live.month.endsAt - live.month.startsAt).toBe(60);
+    expect(live.month.paymentLocal).toBe(30_000);
+
+    // A cloudy month at 30% sun saves 30%.
+    for (let i = 0; i < 6; i++) {
+      tick(10);
+      await app.inject({ method: "POST", url: "/telemetry", payload: { ...sunny, pW: refW * 0.3 } });
+    }
+    live = (await app.inject({ method: "GET", url: "/sites/lagos-001/live" })).json();
+    // Intervals count toward the month their closing reading lands in: one sunny (1.0), one
+    // straddling (0.65), four cloudy (0.3) → 2.85 / 6.
+    expect(live.lastMonth.sunIndex).toBeCloseTo(0.475);
+    expect(live.lastMonth.savedLocal).toBeCloseTo(expected * 0.475);
   });
 });
 

@@ -11,7 +11,7 @@
     <header class="top">
       <div>
         <h1>☀️ Sunshine Banks</h1>
-        <p class="sub">Customer solar systems, live · weather-attested financing</p>
+        <p class="sub">Customer solar systems, live · weather-attested financing · demo: 1 minute = 1 month</p>
       </div>
       <div class="conn" id="conn" role="status" aria-live="polite">
         <span class="dot" aria-hidden="true"></span><span class="label">Connecting…</span>
@@ -34,10 +34,24 @@
       <div class="tiles">
         <div class="tile"><span class="tile-label">Solar now</span><span class="tile-value" data-k="pv">–</span></div>
         <div class="tile"><span class="tile-label">Load now</span><span class="tile-value" data-k="load">–</span></div>
-        <div class="tile"><span class="tile-label" data-k="grid-label">Grid</span><span class="tile-value" data-k="grid">–</span></div>
-        <div class="tile"><span class="tile-label">Made today</span><span class="tile-value" data-k="made">–</span></div>
-        <div class="tile"><span class="tile-label">Solar self-used</span><span class="tile-value" data-k="self">–</span></div>
+        <div class="tile" data-k="battery-tile"><span class="tile-label">Battery</span><span class="tile-value" data-k="soc">–</span><span class="tile-sub" data-k="batt-sub"></span></div>
+        <div class="tile"><span class="tile-label">Grid</span><span class="tile-value" data-k="grid">–</span><span class="tile-sub" data-k="grid-sub"></span></div>
+        <div class="tile"><span class="tile-label">Saved today</span><span class="tile-value" data-k="saved">–</span><span class="tile-sub" data-k="saved-sub"></span></div>
+        <div class="tile"><span class="tile-label">Made today</span><span class="tile-value" data-k="made">–</span><span class="tile-sub" data-k="made-sub"></span></div>
       </div>
+
+      <section class="month" aria-label="This billing month">
+        <div class="month-head">
+          <span class="month-title" data-k="m-title">This month</span>
+          <span class="month-clock" data-k="m-clock"></span>
+        </div>
+        <div class="meter" role="meter" aria-valuemin="0" aria-label="Saved this month compared with the monthly payment">
+          <div class="meter-fill"></div>
+          <div class="meter-target"><span class="meter-target-label">payment</span></div>
+        </div>
+        <p class="month-line" data-k="m-line"></p>
+        <p class="month-last" data-k="m-last"></p>
+      </section>
 
       <figure class="chart">
         <figcaption>

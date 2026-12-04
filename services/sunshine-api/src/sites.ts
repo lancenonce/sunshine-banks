@@ -1,6 +1,21 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { findCity, type Market, type MarketsFile } from "@sunshine/shared";
+import { aprBuildUp, expectedLoss, flatClimatology, priceSystem, yieldPerKwp } from "@sunshine/pricing";
+import { findCity, type LoadItem, type Market, type MarketsFile } from "@sunshine/shared";
+
+/** What solar is worth to this customer, for the savings shown on the dashboard. */
+export interface SiteEconomics {
+  currency: string;
+  currencySymbol: string;
+  /** Value of one kWh solar replaces (generator first, then grid), local currency. */
+  costPerKwhLocal: number;
+  /** Monthly payment, local currency. */
+  paymentLocal: number;
+  /** Expected monthly saving in a normal-sun month, local currency. */
+  expectedSavingLocal: number;
+  /** "quote" when booked from an accepted quote; otherwise market defaults or manual values. */
+  source: "quote" | "market-default" | "manual";
+}
 
 /** One customer's installation. Cards on the dashboard are these, not fixed demo locations. */
 export interface SiteInfo {
@@ -13,6 +28,9 @@ export interface SiteInfo {
   /** Array size the device simulates (spec §11.4): the financed system's kWp. */
   kwp: number;
   batteryKwh: number;
+  economics: SiteEconomics;
+  /** The customer's appliances from their quote; the simulator runs these. */
+  loads?: LoadItem[];
   /** The accepted quote this site was booked from, if any. */
   quoteId?: string;
   createdAt: string;
@@ -29,9 +47,45 @@ export interface RegisterSite {
   kwp: number;
   batteryKwh?: number;
   quoteId?: string;
+  /** Override defaults: monthly payment and value per kWh, local currency. */
+  paymentLocal?: number;
+  costPerKwhLocal?: number;
+  /** Set when booking from a quote. */
+  economics?: SiteEconomics;
+  loads?: LoadItem[];
 }
 
 export class SiteError extends Error {}
+
+/**
+ * Economics for a site with no quote behind it: price the system on the most affordable
+ * terms the quote ladder can reach (longest tenor, largest deposit), value solar at the
+ * generator cost (else the grid tariff), and expect a normal-sun month at typical PSH.
+ * Pass paymentLocal when the real payment is known.
+ */
+export function defaultEconomics(
+  file: MarketsFile,
+  market: Market,
+  system: { kwp: number; batteryKwh: number },
+  overrides: { paymentLocal?: number; costPerKwhLocal?: number } = {},
+): SiteEconomics {
+  const m = file.markets[market];
+  const g = file.global;
+  const clim = flatClimatology(m);
+  const apr = aprBuildUp(m, g, expectedLoss(clim, g)).apr;
+  const price = priceSystem(system, m, { apr, tenorMonths: m.maxTenorMonths, depositShare: g.maxDepositShare });
+  const gen = m.generator;
+  const generatorCost = gen && gen.petrolLocalPerLitre > 0 ? gen.petrolLocalPerLitre / gen.kwhPerLitre + gen.upkeepLocalPerKwh : 0;
+  const costPerKwhLocal = overrides.costPerKwhLocal ?? (generatorCost || m.gridTariffLocalPerKwh);
+  return {
+    currency: m.currency,
+    currencySymbol: m.currencySymbol,
+    costPerKwhLocal,
+    paymentLocal: overrides.paymentLocal ?? price.installmentLocal,
+    expectedSavingLocal: system.kwp * yieldPerKwp(clim, g) * costPerKwhLocal,
+    source: overrides.paymentLocal !== undefined || overrides.costPerKwhLocal !== undefined ? "manual" : "market-default",
+  };
+}
 
 const slug = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "site";
 
@@ -49,7 +103,11 @@ export class SiteStore {
   ) {
     if (path && existsSync(path)) {
       const saved = JSON.parse(readFileSync(path, "utf8")) as { sites?: SiteInfo[] };
-      for (const s of saved.sites ?? []) this.sites.set(s.siteId, s);
+      for (const s of saved.sites ?? []) {
+        // Sites saved before economics existed get market defaults.
+        const economics = s.economics ?? defaultEconomics(file, s.market, s);
+        this.sites.set(s.siteId, { ...s, economics });
+      }
     }
   }
 
@@ -87,6 +145,13 @@ export class SiteStore {
       ...place,
       kwp: input.kwp,
       batteryKwh: input.batteryKwh ?? 0,
+      economics:
+        input.economics ??
+        defaultEconomics(this.file, place.market, { kwp: input.kwp, batteryKwh: input.batteryKwh ?? 0 }, {
+          paymentLocal: input.paymentLocal,
+          costPerKwhLocal: input.costPerKwhLocal,
+        }),
+      ...(input.loads?.length ? { loads: input.loads } : {}),
       ...(input.quoteId ? { quoteId: input.quoteId } : {}),
       createdAt: new Date().toISOString(),
     };

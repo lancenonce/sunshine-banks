@@ -39,8 +39,12 @@ function ensureCard(site) {
   return c;
 }
 
+const money = (site, n) => `${site.economics?.currencySymbol ?? ""}${Math.round(n).toLocaleString("en-US")}`;
+const fmtPowerShort = (w) => (Math.abs(w) >= 1000 ? `${(Math.abs(w) / 1000).toFixed(1)} kW` : `${Math.round(Math.abs(w))} W`);
+const IDLE_W = 5;
+
 function renderTiles(c) {
-  const { el, live } = c;
+  const { el, live, site } = c;
   const last = live?.last;
   const q = (k) => el.querySelector(`[data-k="${k}"]`);
   const status = el.querySelector(".status");
@@ -50,12 +54,72 @@ function renderTiles(c) {
   status.querySelector(".status-label").textContent = online ? "Online" : last ? `Offline since ${fmtTime(last.receivedAt)}` : "No data yet";
   q("pv").textContent = last ? fmtW(last.pW) : "–";
   q("load").textContent = last ? fmtW(last.cW) : "–";
-  if (last) {
-    q("grid-label").textContent = last.gW < 0 ? "Exporting" : "Importing";
-    q("grid").textContent = fmtW(Math.abs(last.gW));
+
+  q("battery-tile").hidden = !(site.batteryKwh > 0);
+  if (last?.soc != null) {
+    q("soc").textContent = `${Math.round(last.soc)}%`;
+    const bW = last.bW ?? 0;
+    q("batt-sub").textContent = bW > IDLE_W ? `charging ${fmtPowerShort(bW)}` : bW < -IDLE_W ? `powering home ${fmtPowerShort(bW)}` : "idle";
   }
-  q("made").textContent = live ? fmtKwh(live.today.whProduced) : "–";
-  q("self").textContent = live?.today.selfConsumption == null ? "–" : `${Math.round(live.today.selfConsumption * 100)}%`;
+  if (last) {
+    q("grid").textContent = fmtW(Math.abs(last.gW));
+    q("grid-sub").textContent = last.gW > IDLE_W ? "importing" : last.gW < -IDLE_W ? "exporting" : "not used";
+  }
+  if (live) {
+    q("saved").textContent = money(site, live.today.savedLocal);
+    q("saved-sub").textContent = `${fmtKwh(live.today.whFromSolar)} at ${money(site, site.economics.costPerKwhLocal)}/kWh, real clock`;
+    q("made").textContent = fmtKwh(live.today.whProduced);
+    q("made-sub").textContent = live.today.solarShare == null ? "" : `${Math.round(live.today.solarShare * 100)}% of home use`;
+  }
+  renderMonth(c);
+}
+
+/** The billing month (60 s in the demo): savings accrued with the sun vs the payment. */
+function renderMonth(c) {
+  const { el, live, site } = c;
+  const q = (k) => el.querySelector(`[data-k="${k}"]`);
+  const m = live?.month;
+  if (!m) return;
+  const len = m.endsAt - m.startsAt;
+  const first = Math.floor(Date.parse(site.createdAt) / 1000 / len);
+  q("m-title").textContent = `Month ${m.index - first + 1}`;
+  const left = Math.max(0, Math.ceil(m.endsAt - Date.now() / 1000));
+  q("m-clock").textContent = len < 3600 ? `${left}s left of ${len}s (demo month)` : `${Math.ceil(left / 86400)} days left`;
+
+  const scale = Math.max(m.expectedSavingLocal, m.paymentLocal) * 1.1 || 1;
+  el.querySelector(".meter-fill").style.width = `${Math.min(100, (m.savedLocal / scale) * 100)}%`;
+  el.querySelector(".meter-target").style.left = `${(m.paymentLocal / scale) * 100}%`;
+  const meter = el.querySelector(".meter");
+  meter.setAttribute("aria-valuemax", String(Math.round(scale)));
+  meter.setAttribute("aria-valuenow", String(Math.round(m.savedLocal)));
+
+  const line = q("m-line");
+  line.replaceChildren();
+  line.append(`Saved ${money(site, m.savedLocal)} of ${money(site, m.paymentLocal)} payment`);
+  if (m.savedLocal >= m.paymentLocal) {
+    const ok = document.createElement("span");
+    ok.className = "ok";
+    ok.textContent = " ✓ covered";
+    line.append(ok);
+  }
+  line.append(m.sunIndex == null ? " · waiting for device data" : ` · sun ${Math.round(m.sunIndex * 100)}% of normal`);
+
+  const lm = live.lastMonth;
+  const lastEl = q("m-last");
+  lastEl.replaceChildren();
+  if (lm && lm.coverage < 0.5) {
+    lastEl.textContent = `Last month: device reported ${Math.round(lm.coverage * 100)}% of the month, too little to judge (sun ${lm.sunIndex == null ? "–" : `${Math.round(lm.sunIndex * 100)}%`} while online)`;
+  } else if (lm) {
+    const covered = lm.savedLocal >= lm.paymentLocal;
+    lastEl.append(`Last month: saved ${money(site, lm.savedLocal)} vs ${money(site, lm.paymentLocal)} payment `);
+    const tag = document.createElement("span");
+    tag.className = covered ? "ok" : "short";
+    tag.textContent = covered ? "✓ paid for itself" : `✗ ${money(site, lm.paymentLocal - lm.savedLocal)} short`;
+    lastEl.append(tag);
+    if (lm.sunIndex != null) lastEl.append(` · sun ${Math.round(lm.sunIndex * 100)}%`);
+  } else {
+    lastEl.textContent = `Expected in a normal month: save ${money(site, m.expectedSavingLocal)}, pay ${money(site, m.paymentLocal)}`;
+  }
 }
 
 function windowed(c) {
@@ -273,6 +337,7 @@ setInterval(() => {
   }
 }, 5000);
 setInterval(() => syncSites().catch(() => {}), 10_000);
+setInterval(() => cards.forEach(renderMonth), 1000);
 window.addEventListener("resize", () => cards.forEach(renderChart));
 
 syncSites().catch(() => setConn("down", "API unreachable"));

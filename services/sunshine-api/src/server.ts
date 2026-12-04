@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
 import websocket from "@fastify/websocket";
-import { loadMarkets, type Market, type MarketsFile } from "@sunshine/shared";
+import { epochSeconds, loadMarkets, type Market, type MarketsFile } from "@sunshine/shared";
 import { FORMULA_VERSION } from "@sunshine/pricing";
 import { ClimatologyService, type Fetcher } from "./climatology.js";
 import type { ApiEnv } from "./env.js";
@@ -20,6 +20,8 @@ export interface BuildOptions {
   logger?: boolean;
   /** Clock override for tests, unix seconds. */
   now?: () => number;
+  /** Billing-month length override; defaults to epochSeconds() (60 s demo, EPOCH_SECONDS env). */
+  epochSeconds?: number;
 }
 
 export interface AppState {
@@ -46,7 +48,7 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
       log: (m) => app.log.warn(m),
     }),
     sites,
-    telemetry: new TelemetryStore(file, sites, opts.now),
+    telemetry: new TelemetryStore(file, sites, opts.now, opts.epochSeconds ?? epochSeconds(file, { env: process.env })),
     fx: {},
   };
 

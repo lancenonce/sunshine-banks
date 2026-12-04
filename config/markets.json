@@ -24,7 +24,8 @@
     "weeksPerMonth": 4.33,
     "epoch": {
       "demoSeconds": 60,
-      "productionSeconds": 2592000
+      "productionSeconds": 2592000,
+      "referencePvWattsPerKwp": 765
     }
   },
   "markets": {

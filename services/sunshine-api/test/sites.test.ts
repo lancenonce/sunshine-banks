@@ -32,6 +32,20 @@ describe("customer sites", () => {
     expect(live.online).toBe(false);
   });
 
+  it("gives hand-added customers market-default economics, or the values you pass", async () => {
+    const { app } = await makeApp();
+    const a = (await app.inject({ method: "POST", url: "/sites", payload: chidi })).json().site;
+    expect(a.economics.source).toBe("market-default");
+    expect(a.economics.currencySymbol).toBe("₦");
+    expect(a.economics.costPerKwhLocal).toBeCloseTo(1000 / 1.5 + 40); // generator kWh in Nigeria
+    expect(a.economics.paymentLocal).toBeGreaterThan(0);
+    expect(a.economics.expectedSavingLocal).toBeGreaterThan(0);
+    const b = (
+      await app.inject({ method: "POST", url: "/sites", payload: { ...chidi, paymentLocal: 38_900, costPerKwhLocal: 500 } })
+    ).json().site;
+    expect(b.economics).toMatchObject({ source: "manual", paymentLocal: 38_900, costPerKwhLocal: 500 });
+  });
+
   it("rejects unknown cities and bad sizes with a helpful message", async () => {
     const { app } = await makeApp();
     const bad = await app.inject({ method: "POST", url: "/sites", payload: { ...chidi, city: "Atlantis" } });
@@ -69,6 +83,13 @@ describe("customer sites", () => {
       kwp: q.quote.offer.kwp,
       batteryKwh: q.quote.offer.batteryKwh,
       quoteId: q.quoteId,
+      economics: {
+        source: "quote",
+        paymentLocal: q.quote.offer.price.installmentLocal,
+        costPerKwhLocal: q.quote.offer.affordability.effectiveCostPerKwh,
+        expectedSavingLocal: q.quote.offer.affordability.cDisplaced,
+      },
+      loads: q.quote.input.loads,
     });
     const again = await app.inject({ method: "POST", url: `/quotes/${q.quoteId}/accept`, payload: { customerName: "Ada" } });
     expect(again.json().site.siteId).toBe(res.json().site.siteId);

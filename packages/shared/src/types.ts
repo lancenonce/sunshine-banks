@@ -22,7 +22,15 @@ export interface GlobalConfig {
   daysPerMonth: number;
   weeksPerMonth: number;
   /** One epoch = one billing month. Demo compresses it (spec §6: EPOCH_SECONDS). */
-  epoch: { demoSeconds: number; productionSeconds: number };
+  epoch: {
+    demoSeconds: number;
+    productionSeconds: number;
+    /**
+     * Demo only: average PV watts per kWp that counts as a normal month's sun
+     * (900 W/m² × 0.85 derate, the simulator's default light). Device sun index = avg PV ÷ this.
+     */
+    referencePvWattsPerKwp: number;
+  };
 }
 
 export interface GeneratorConfig {
@@ -119,6 +127,10 @@ export interface Telemetry {
   cW: number;
   /** Grid power, W. Positive = import, negative = export. */
   gW: number;
+  /** Battery power, W. Positive = charging, negative = discharging. */
+  bW?: number;
+  /** Battery state of charge, 0–100 %. */
+  soc?: number;
   v?: number;
   lux?: number;
   inv?: { pW?: number; soc?: number };

@@ -17,6 +17,8 @@ const registerSchema = {
     kwp: { type: "number", exclusiveMinimum: 0, maximum: 100 },
     batteryKwh: { type: "number", minimum: 0, maximum: 200 },
     quoteId: { type: "string", maxLength: 64 },
+    paymentLocal: { type: "number", minimum: 0 },
+    costPerKwhLocal: { type: "number", exclusiveMinimum: 0 },
   },
 } as const;
 
@@ -61,7 +63,7 @@ export function registerSiteRoutes(app: FastifyInstance, deps: { sites: SiteStor
       if (stored.quote.status !== "ok") return reply.code(409).send({ error: "this quote has no affordable offer to accept" });
       const existing = deps.sites.list().find((s) => s.quoteId === stored.quoteId);
       if (existing) return { site: existing };
-      const { offer } = stored.quote;
+      const { offer, currency, currencySymbol } = stored.quote;
       const site = create({
         customerName: req.body.customerName,
         lat: stored.location.lat,
@@ -71,6 +73,15 @@ export function registerSiteRoutes(app: FastifyInstance, deps: { sites: SiteStor
         kwp: offer.kwp,
         batteryKwh: offer.batteryKwh,
         quoteId: stored.quoteId,
+        economics: {
+          currency,
+          currencySymbol,
+          costPerKwhLocal: offer.affordability.effectiveCostPerKwh,
+          paymentLocal: offer.price.installmentLocal,
+          expectedSavingLocal: offer.affordability.cDisplaced,
+          source: "quote",
+        },
+        loads: stored.quote.input.loads,
       });
       return reply.code(201).send({ site });
     },

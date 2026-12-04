@@ -1,7 +1,7 @@
 /**
  * Manage customer sites on the API (the cards on the dashboard).
  *
- *   pnpm customer add --name "Chidi" --city abuja --kwp 2.5 --battery 8
+ *   pnpm customer add --name "Chidi" --city abuja --kwp 2.5 --battery 8 [--payment 38900] [--cost-per-kwh 707]
  *   pnpm customer accept Q-3-ab12 --name "Chidi"     # book the site from an accepted quote
  *   pnpm customer list
  *   pnpm customer remove abuja-001
@@ -22,6 +22,8 @@ const { values, positionals } = parseArgs({
     kwp: { type: "string" },
     battery: { type: "string" },
     quote: { type: "string" },
+    payment: { type: "string" },
+    "cost-per-kwh": { type: "string" },
     api: { type: "string", default: process.env.SUNSHINE_API_URL ?? "http://localhost:8787" },
   },
   allowPositionals: true,
@@ -40,6 +42,7 @@ interface Site {
   batteryKwh: number;
   quoteId?: string;
   online?: boolean;
+  economics: { currencySymbol: string; costPerKwhLocal: number; paymentLocal: number; expectedSavingLocal: number; source: string };
 }
 
 async function call(method: string, path: string, body?: unknown): Promise<unknown> {
@@ -60,6 +63,12 @@ const describe = (s: Site) =>
   `${s.siteId.padEnd(14)} ${s.customer.name.padEnd(18)} ${`${s.city}, ${s.market}`.padEnd(16)} ` +
   `${s.kwp} kWp${s.batteryKwh ? ` + ${s.batteryKwh} kWh` : ""}${s.quoteId ? `  (${s.quoteId})` : ""}`;
 
+function money(s: Site): string {
+  const e = s.economics;
+  const f = (n: number) => `${e.currencySymbol}${Math.round(n).toLocaleString("en-US")}`;
+  return `       payment ${f(e.paymentLocal)}/month · expected saving ${f(e.expectedSavingLocal)}/month · solar worth ${f(e.costPerKwhLocal)}/kWh (${e.source})`;
+}
+
 function need(v: string | undefined, flag: string): string {
   if (!v) {
     console.error(`missing --${flag}`);
@@ -77,8 +86,11 @@ switch (cmd) {
       kwp: Number(need(values.kwp, "kwp")),
       ...(values.battery ? { batteryKwh: Number(values.battery) } : {}),
       ...(values.quote ? { quoteId: values.quote } : {}),
+      ...(values.payment ? { paymentLocal: Number(values.payment) } : {}),
+      ...(values["cost-per-kwh"] ? { costPerKwhLocal: Number(values["cost-per-kwh"]) } : {}),
     })) as { site: Site };
     console.log(`added  ${describe(site)}`);
+    console.log(money(site));
     console.log(`simulate it: pnpm sim -- --site ${site.siteId} --interval 2`);
     break;
   }
@@ -87,6 +99,7 @@ switch (cmd) {
       customerName: need(values.name, "name"),
     })) as { site: Site };
     console.log(`booked ${describe(site)}`);
+    console.log(money(site));
     break;
   }
   case "list": {

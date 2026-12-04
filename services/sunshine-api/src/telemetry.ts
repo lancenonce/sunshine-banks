@@ -27,12 +27,48 @@ export interface DayTotals {
   readings: number;
 }
 
+/**
+ * One billing month (an epoch; 60 s in the demo). Saving = expected monthly saving × the sun
+ * index the device measured (capped at 1: savings can't exceed what they spend today). The
+ * open month fills in with elapsed time. Gaps in device data don't count as lost savings;
+ * `coverage` says how much of the month the device reported.
+ */
+export interface MonthSummary {
+  index: number;
+  /** Unix seconds. */
+  startsAt: number;
+  endsAt: number;
+  /** Average PV so far ÷ normal-sun PV (1.0 = a normal month); null before any data. */
+  sunIndex: number | null;
+  /** Share of the month (elapsed so far, for the open one) with device data, 0–1. */
+  coverage: number;
+  savedLocal: number;
+  paymentLocal: number;
+  expectedSavingLocal: number;
+}
+
 export interface SiteLive {
   site: SiteInfo;
   online: boolean;
   last?: Reading;
-  today: DayTotals & { selfConsumption: number | null; solarShare: number | null };
+  today: DayTotals & {
+    selfConsumption: number | null;
+    solarShare: number | null;
+    /** Home energy supplied by the solar system (direct + battery): consumed − imported. */
+    whFromSolar: number;
+    /** whFromSolar × the customer's cost per kWh it replaced. */
+    savedLocal: number;
+  };
+  month: MonthSummary;
+  lastMonth: MonthSummary | null;
   devices: string[];
+}
+
+interface EpochAcc {
+  index: number;
+  /** PV energy in W·s. */
+  pvWs: number;
+  coveredSec: number;
 }
 
 const emptyDay = (date: string): DayTotals => ({
@@ -55,12 +91,16 @@ export class TelemetryStore {
   private day = new Map<string, DayTotals>();
   private recent = new Map<string, Reading[]>();
   private devices = new Map<string, Set<string>>();
+  private epochs = new Map<string, EpochAcc>();
+  private closedMonths = new Map<string, EpochAcc>();
   private listeners = new Set<(live: SiteLive, reading: Reading) => void>();
 
   constructor(
     private readonly file: MarketsFile,
     private readonly sites: SiteStore,
     private readonly now: () => number = () => Date.now() / 1000,
+    /** One billing month in seconds (60 in the demo). */
+    private readonly epochSec: number = file.global.epoch.demoSeconds,
   ) {}
 
   listSites(): SiteInfo[] {
@@ -77,6 +117,36 @@ export class TelemetryStore {
     this.day.delete(siteId);
     this.recent.delete(siteId);
     this.devices.delete(siteId);
+    this.epochs.delete(siteId);
+    this.closedMonths.delete(siteId);
+  }
+
+  /** The site's accumulator for epoch `index`, closing the previous one if it rolled over. */
+  private epochAcc(siteId: string, index: number): EpochAcc {
+    let acc = this.epochs.get(siteId);
+    if (acc && acc.index === index) return acc;
+    if (acc) this.closedMonths.set(siteId, acc);
+    acc = { index, pvWs: 0, coveredSec: 0 };
+    this.epochs.set(siteId, acc);
+    return acc;
+  }
+
+  private summarize(site: SiteInfo, acc: EpochAcc, open: boolean): MonthSummary {
+    const refW = site.kwp * this.file.global.epoch.referencePvWattsPerKwp;
+    const { expectedSavingLocal, paymentLocal } = site.economics;
+    const startsAt = acc.index * this.epochSec;
+    const elapsed = open ? Math.min(this.epochSec, Math.max(0, this.now() - startsAt)) : this.epochSec;
+    const sunIndex = acc.coveredSec > 0 && refW > 0 ? acc.pvWs / acc.coveredSec / refW : null;
+    return {
+      index: acc.index,
+      startsAt,
+      endsAt: startsAt + this.epochSec,
+      sunIndex,
+      coverage: elapsed > 0 ? Math.min(1, acc.coveredSec / elapsed) : 0,
+      savedLocal: expectedSavingLocal * Math.min(1, sunIndex ?? 0) * (elapsed / this.epochSec),
+      paymentLocal,
+      expectedSavingLocal,
+    };
   }
 
   onReading(fn: (live: SiteLive, reading: Reading) => void): () => void {
@@ -99,6 +169,7 @@ export class TelemetryStore {
       this.day.set(site.siteId, totals);
     }
 
+    const acc = this.epochAcc(site.siteId, Math.floor(receivedAt / this.epochSec));
     const prev = this.last.get(site.siteId);
     if (prev) {
       const dt = receivedAt - prev.receivedAt;
@@ -114,6 +185,8 @@ export class TelemetryStore {
         totals.whImported += imp;
         totals.whExported += exp;
         totals.whSelfConsumed += Math.max(0, pv - exp);
+        acc.pvWs += pv * 3600;
+        acc.coveredSec += dt;
       }
     }
     totals.readings += 1;
@@ -146,6 +219,13 @@ export class TelemetryStore {
     const today = localDate(this.now(), offset);
     const stored = this.day.get(siteId);
     const totals = stored && stored.date === today ? stored : emptyDay(today);
+    const whFromSolar = Math.max(0, totals.whConsumed - totals.whImported);
+
+    const index = Math.floor(this.now() / this.epochSec);
+    const open = this.epochs.get(siteId);
+    const closed = this.closedMonths.get(siteId);
+    const current = open && open.index === index ? open : { index, pvWs: 0, coveredSec: 0 };
+    const previous = open && open.index === index - 1 ? open : closed && closed.index === index - 1 ? closed : undefined;
     return {
       site,
       online: !!last && this.now() - last.receivedAt <= ONLINE_WINDOW_SEC,
@@ -153,8 +233,12 @@ export class TelemetryStore {
       today: {
         ...totals,
         selfConsumption: totals.whProduced > 0 ? totals.whSelfConsumed / totals.whProduced : null,
-        solarShare: totals.whConsumed > 0 ? Math.min(1, totals.whSelfConsumed / totals.whConsumed) : null,
+        solarShare: totals.whConsumed > 0 ? Math.min(1, whFromSolar / totals.whConsumed) : null,
+        whFromSolar,
+        savedLocal: (whFromSolar / 1000) * site.economics.costPerKwhLocal,
       },
+      month: this.summarize(site, current, true),
+      lastMonth: previous ? this.summarize(site, previous, false) : null,
       devices: [...(this.devices.get(siteId) ?? [])],
     };
   }

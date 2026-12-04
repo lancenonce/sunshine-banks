@@ -24,6 +24,7 @@ export function validateMarkets(raw: unknown): MarketsFile {
   }
   assertNumber(f.global.epoch?.demoSeconds, "global.epoch.demoSeconds");
   assertNumber(f.global.epoch?.productionSeconds, "global.epoch.productionSeconds");
+  assertNumber(f.global.epoch?.referencePvWattsPerKwp, "global.epoch.referencePvWattsPerKwp");
   for (const m of MARKETS) {
     const c = f.markets[m];
     if (!c) throw new Error(`markets.json: missing market ${m}`);

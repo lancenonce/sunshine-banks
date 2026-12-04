@@ -15,6 +15,8 @@ export const telemetryBodySchema = {
     pW: watts,
     cW: watts,
     gW: watts,
+    bW: watts,
+    soc: { type: "number", minimum: 0, maximum: 100 },
     v: { type: "number" },
     lux: { type: "number", minimum: 0 },
     flags: { type: "integer", minimum: 0, maximum: 65535 },
