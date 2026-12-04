@@ -1,0 +1,9 @@
+packages:
+  - "packages/*"
+  - "services/*"
+  - "openclaw-sunshine"
+  - "dashboard"
+  - "scripts"
+
+allowBuilds:
+  esbuild: true
