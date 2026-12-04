@@ -25,6 +25,20 @@ export function validateMarkets(raw: unknown): MarketsFile {
   assertNumber(f.global.epoch?.demoSeconds, "global.epoch.demoSeconds");
   assertNumber(f.global.epoch?.productionSeconds, "global.epoch.productionSeconds");
   assertNumber(f.global.epoch?.referencePvWattsPerKwp, "global.epoch.referencePvWattsPerKwp");
+  for (const key of ["floor", "balanceCapInstallments", "maxExtensionMonths", "wMin", "wMax"] as const) {
+    assertNumber(f.global.weatherFlex?.[key], `global.weatherFlex.${key}`);
+  }
+  for (const key of [
+    "reviewEveryEpochsDemo", "reviewEveryEpochsProduction", "prGood", "prPoor", "poorRunEpochs", "scrGood",
+    "lateGraceDays", "lateSevereDays", "goodDiscount", "scrDiscount", "penaltyStep", "penaltyCap", "discountCap", "silentDays",
+  ] as const) {
+    assertNumber(f.global.ratchet?.[key], `global.ratchet.${key}`);
+  }
+  assertNumber(f.global.fx?.quarterlyRiseCap, "global.fx.quarterlyRiseCap");
+  assertNumber(f.global.fx?.epochsPerQuarter, "global.fx.epochsPerQuarter");
+  for (const key of ["liquidReserveShare", "ewmaAlpha", "realisedAfterEpochs"] as const) {
+    assertNumber(f.global.pool?.[key], `global.pool.${key}`);
+  }
   for (const m of MARKETS) {
     const c = f.markets[m];
     if (!c) throw new Error(`markets.json: missing market ${m}`);

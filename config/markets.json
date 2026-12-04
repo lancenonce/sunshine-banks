@@ -26,6 +26,39 @@
       "demoSeconds": 60,
       "productionSeconds": 2592000,
       "referencePvWattsPerKwp": 765
+    },
+    "weatherFlex": {
+      "floor": 0.8,
+      "balanceCapInstallments": 2,
+      "maxExtensionMonths": 3,
+      "wMin": 0.3,
+      "wMax": 1.6
+    },
+    "ratchet": {
+      "_note": "Spec §4.7. discountCap is our assumption (spec gives none): the rate never falls more than 1% below the quote.",
+      "reviewEveryEpochsDemo": 3,
+      "reviewEveryEpochsProduction": 12,
+      "prGood": 0.8,
+      "prPoor": 0.7,
+      "poorRunEpochs": 3,
+      "scrGood": 0.7,
+      "lateGraceDays": 7,
+      "lateSevereDays": 30,
+      "goodDiscount": 0.005,
+      "scrDiscount": 0.0025,
+      "penaltyStep": 0.005,
+      "penaltyCap": 0.01,
+      "discountCap": 0.01,
+      "silentDays": 7
+    },
+    "fx": {
+      "quarterlyRiseCap": 0.1,
+      "epochsPerQuarter": 3
+    },
+    "pool": {
+      "liquidReserveShare": 0.1,
+      "ewmaAlpha": 0.3,
+      "realisedAfterEpochs": 3
     }
   },
   "markets": {

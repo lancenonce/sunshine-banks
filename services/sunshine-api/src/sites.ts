@@ -33,7 +33,15 @@ export interface SiteInfo {
   loads?: LoadItem[];
   /** The accepted quote this site was booked from, if any. */
   quoteId?: string;
+  /** Chat accounts allowed to see and control this site (host-verified sender ids). */
+  owners?: SiteOwner[];
   createdAt: string;
+}
+
+export interface SiteOwner {
+  channel: string;
+  senderId: string;
+  linkedAt: string;
 }
 
 export interface RegisterSite {
@@ -56,6 +64,14 @@ export interface RegisterSite {
 }
 
 export class SiteError extends Error {}
+
+export type PublicSite = Omit<SiteInfo, "owners"> & { linked: boolean };
+
+/** What public reads (dashboard, /sites, the WebSocket) may show: never chat account ids. */
+export function publicSite(site: SiteInfo): PublicSite {
+  const { owners, ...rest } = site;
+  return { ...rest, linked: (owners?.length ?? 0) > 0 };
+}
 
 /**
  * Economics for a site with no quote behind it: price the system on the most affordable
@@ -156,6 +172,33 @@ export class SiteStore {
       createdAt: new Date().toISOString(),
     };
     this.sites.set(site.siteId, site);
+    this.save();
+    return site;
+  }
+
+  /** The site a chat account is linked to, if any. */
+  findByOwner(channel: string, senderId: string): SiteInfo | undefined {
+    return this.list().find((s) => s.owners?.some((o) => o.channel === channel && o.senderId === senderId));
+  }
+
+  /** Link a chat account to a site. An account controls one site: linking again moves it. */
+  addOwner(siteId: string, channel: string, senderId: string): SiteInfo {
+    const site = this.sites.get(siteId);
+    if (!site) throw new SiteError(`unknown site ${siteId}`);
+    for (const s of this.sites.values()) {
+      if (s.owners?.some((o) => o.channel === channel && o.senderId === senderId)) {
+        s.owners = s.owners.filter((o) => !(o.channel === channel && o.senderId === senderId));
+      }
+    }
+    site.owners = [...(site.owners ?? []), { channel, senderId, linkedAt: new Date().toISOString() }];
+    this.save();
+    return site;
+  }
+
+  removeOwner(channel: string, senderId: string): SiteInfo | undefined {
+    const site = this.findByOwner(channel, senderId);
+    if (!site) return undefined;
+    site.owners = (site.owners ?? []).filter((o) => !(o.channel === channel && o.senderId === senderId));
     this.save();
     return site;
   }

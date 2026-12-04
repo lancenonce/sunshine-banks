@@ -5,6 +5,8 @@
  *   pnpm customer accept Q-3-ab12 --name "Chidi"     # book the site from an accepted quote
  *   pnpm customer list
  *   pnpm customer remove abuja-001
+ *   pnpm customer link-code abuja-001                 # 6-digit code the customer sends the bot
+ *   pnpm customer switch abuja-001 ac on              # remote-control an appliance (admin)
  *
  * Reads API_TOKEN and SUNSHINE_API_URL from the repo .env.
  */
@@ -108,12 +110,36 @@ switch (cmd) {
     for (const s of sites) console.log(`${s.online ? "●" : "○"} ${describe(s)}`);
     break;
   }
+  case "link-code": {
+    const siteId = need(arg, "site id");
+    const { code, expiresAt } = (await call("POST", `/sites/${encodeURIComponent(siteId)}/link-code`)) as {
+      code: string;
+      expiresAt: number;
+    };
+    const mins = Math.round((expiresAt - Date.now() / 1000) / 60);
+    console.log(`link code for ${siteId}: ${code}  (valid ${mins} min, single use)`);
+    console.log(`the customer sends it to the borrower bot, e.g. "my link code is ${code}"`);
+    break;
+  }
+  case "switch": {
+    const [, siteId, appliance, state] = positionals;
+    if (!siteId || !appliance || !["on", "off"].includes(state ?? "")) {
+      console.error("usage: pnpm customer switch <siteId> <appliance> on|off");
+      process.exit(1);
+    }
+    const out = (await call("POST", `/sites/${encodeURIComponent(siteId)}/appliances`, { appliance, on: state === "on" })) as {
+      message: string;
+      alreadyInState: boolean;
+    };
+    console.log(out.alreadyInState ? `${out.message} (it already was)` : out.message);
+    break;
+  }
   case "remove": {
     await call("DELETE", `/sites/${encodeURIComponent(need(arg, "site id"))}`);
     console.log(`removed ${arg}`);
     break;
   }
   default:
-    console.error("usage: pnpm customer add|accept|list|remove …  (see scripts/customer.ts)");
+    console.error("usage: pnpm customer add|accept|list|link-code|switch|remove …  (see scripts/customer.ts)");
     process.exit(1);
 }

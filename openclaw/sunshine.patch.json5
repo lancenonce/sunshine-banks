@@ -24,7 +24,11 @@
         // Only Sunshine tools: no shell, files, browser or cron for a public bot.
         // codeMode off: call tools directly. Auto mode wraps calls in JS programs (exec), which is
         // safe but slow and adds an unexplained "exec" tool to a public bot.
-        tools: { allow: ["sunshine_quote"], codeMode: false },
+        // Remote-control tools act only on the system linked to the verified Telegram sender.
+        tools: {
+          allow: ["sunshine_quote", "sunshine_link_system", "sunshine_my_system", "sunshine_set_appliance"],
+          codeMode: false,
+        },
       },
     },
   },
@@ -44,7 +48,8 @@
   bindings: [{ agentId: "sunshine-borrower", match: { channel: "telegram", accountId: "borrower" } }],
   plugins: {
     entries: {
-      sunshine: { config: { apiBaseUrl: "http://localhost:8787" } },
+      // apiToken: the API trusts the requester header (chat sender) only behind this token.
+      sunshine: { config: { apiBaseUrl: "http://localhost:8787", apiToken: "${API_TOKEN}" } },
     },
   },
 }

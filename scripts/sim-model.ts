@@ -69,19 +69,3 @@ export function stepBattery(
   const socWh = Math.min(capWh, Math.max(0, battery.socWh + (bW * dtSec) / 3600));
   return { socWh, bW, gW: loadW - pvW + bW };
 }
-
-export interface SimLoad {
-  /** Toggle key on the keyboard. */
-  key: string;
-  label: string;
-  watts: number;
-}
-
-/** The customer's quoted appliances as toggleable loads (keys 1–9, then a–z minus reserved). */
-export function loadsFromQuote(items: Array<{ name: string; watts: number; count?: number }>): SimLoad[] {
-  const keys = "123456789bghjkmoprtuvwxyz".split("");
-  return items.slice(0, keys.length).map((l, i) => {
-    const count = l.count ?? 1;
-    return { key: keys[i]!, label: count > 1 ? `${count}× ${l.name}` : l.name, watts: l.watts * count };
-  });
-}

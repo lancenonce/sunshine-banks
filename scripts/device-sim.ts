@@ -12,7 +12,9 @@
  * Sites with a battery charge it from surplus and draw it down when solar falls short.
  */
 import { parseArgs } from "node:util";
-import { irradianceFromLux, loadsFromQuote, pvWatts, SIM_APPLIANCES, stepBattery, type SimLoad } from "./sim-model.js";
+import { controllableAppliances } from "@sunshine/shared";
+import { irradianceFromLux, pvWatts, stepBattery } from "./sim-model.js";
+import { commandLines } from "./usb-protocol.js";
 
 // `pnpm sim -- --site x` forwards the "--" literally; drop it so the options still parse.
 const argv = process.argv.slice(2);
@@ -51,20 +53,19 @@ const deviceId = values.device ?? `sim-${values.site}`;
 const intervalMs = Math.max(1, Number(values.interval)) * 1000;
 const luxFull = Number(values["lux-full"]);
 
-// The customer's own appliances when booked from a quote; otherwise a generic home.
-const GENERIC: SimLoad[] = [
-  { key: "f", label: "fridge", watts: SIM_APPLIANCES.fridge },
-  { key: "n", label: "fans", watts: SIM_APPLIANCES.fans },
-  { key: "t", label: "tv", watts: SIM_APPLIANCES.tv },
-  { key: "a", label: "ac", watts: SIM_APPLIANCES.ac },
-];
-const appliances = site.loads?.length ? loadsFromQuote(site.loads) : GENERIC;
+// Same list and order as the API, CoreS3 and bridge (packages/shared/src/appliances.ts):
+// the customer's quoted loads (first 5), else a generic home. Keys: 1–5, or f/n/t/a.
+const GENERIC_KEYS: Record<string, string> = { fridge: "f", fans: "n", tv: "t", ac: "a" };
+const appliances = controllableAppliances(site.loads).map((a) => ({
+  ...a,
+  key: site.loads?.length ? String(a.index + 1) : (GENERIC_KEYS[a.name] ?? String(a.index + 1)),
+}));
 const byKey = new Map(appliances.map((a) => [a.key, a]));
 
 const state = {
   lux: Number(values.lux),
   cloud: false,
-  on: new Set<string>(site.loads?.length ? appliances.map((a) => a.key) : ["f", "n", "t"]),
+  on: new Set<string>(appliances.filter((a) => a.defaultOn).map((a) => a.key)),
   battery: { capWh: site.batteryKwh * 1000, socWh: site.batteryKwh * 1000 * 0.5 },
   lastTick: 0,
   sent: 0,
@@ -98,6 +99,7 @@ async function tick(): Promise<void> {
     v: 230,
     lux: Math.round(lux),
     flags: 0,
+    apps: appliances.map((a) => (state.on.has(a.key) ? 1 : 0)),
   };
   try {
     const res = await fetch(`${api}/telemetry`, {
@@ -107,7 +109,15 @@ async function tick(): Promise<void> {
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
-    const { today } = (await res.json()) as { today: { whProduced: number; whConsumed: number } };
+    const { today, commands } = (await res.json()) as { today: { whProduced: number; whConsumed: number }; commands?: unknown };
+    // Remote control from the borrower bot rides back on the response.
+    for (const line of commandLines(commands)) {
+      const { set } = JSON.parse(line) as { set: { index: number; on: boolean } };
+      const a = appliances[set.index];
+      if (!a) continue;
+      set.on ? state.on.add(a.key) : state.on.delete(a.key);
+      process.stdout.write(`\nremote: ${a.label} ${set.on ? "on" : "off"}\n`);
+    }
     state.sent++;
     const batt = hasBattery ? `batt ${String(body.soc).padStart(5)}% ${String(body.bW).padStart(6)} W  ` : "";
     process.stdout.write(

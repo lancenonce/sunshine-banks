@@ -8,7 +8,9 @@ import type { ApiEnv } from "./env.js";
 import { QuoteStore } from "./quotes.js";
 import { registerQuoteRoutes } from "./routes-quote.js";
 import { registerDashboardRoutes } from "./routes-dashboard.js";
+import { registerRemoteRoutes } from "./routes-remote.js";
 import { registerSiteRoutes } from "./routes-sites.js";
+import { CommandQueue, LinkCodes } from "./remote.js";
 import { registerTelemetryRoutes } from "./routes-telemetry.js";
 import { SiteStore } from "./sites.js";
 import { TelemetryStore } from "./telemetry.js";
@@ -38,6 +40,9 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
   const app = Fastify({ logger: opts.logger ?? false });
   const file = opts.file ?? loadMarkets();
   const sites = new SiteStore(file, join(opts.env.dataDir, "sites.json"));
+  const clock = opts.now ?? (() => Date.now() / 1000);
+  const commands = new CommandQueue(clock);
+  const codes = new LinkCodes(clock);
   const state: AppState = {
     file,
     quotes: new QuoteStore(),
@@ -86,8 +91,9 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
   }));
 
   registerQuoteRoutes(app, { file, climatology: state.climatology, quotes: state.quotes, fxLocalPerUsd: (m) => state.fx[m] });
-  registerTelemetryRoutes(app, state.telemetry);
-  registerSiteRoutes(app, { sites, telemetry: state.telemetry, quotes: state.quotes });
+  registerTelemetryRoutes(app, state.telemetry, commands);
+  registerSiteRoutes(app, { sites, telemetry: state.telemetry, quotes: state.quotes, commands });
+  registerRemoteRoutes(app, { sites, telemetry: state.telemetry, codes, commands, apiTokenConfigured: !!opts.env.apiToken });
   registerDashboardRoutes(app);
 
   return { app, state };

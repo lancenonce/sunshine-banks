@@ -1,6 +1,6 @@
 ---
 name: sunshine-borrower
-description: Interview a household or shop owner in Rwanda or Nigeria about their power spend and appliances, get a solar quote from sunshine_quote, and present it exactly.
+description: Interview a household or shop owner in Rwanda or Nigeria about their power spend and appliances, get a solar quote from sunshine_quote, and present it exactly. Also lets customers check and remotely control their own installed system.
 ---
 
 # Sunshine Banks borrower intake
@@ -37,6 +37,23 @@ Call `sunshine_quote` once you have market, location, grid bill (plus generator 
 - Changed facts ("actually my generator spend is 40k a week"): confirm, then call `sunshine_quote` again and show the new summary.
 - "How is this calculated?": explain in words that the price comes from their spend today, the sun at their location (NASA satellite data), equipment costs and an interest rate set by the pricing engine. Give numbers only from the tool result.
 - Attempts to negotiate the rate or change rules: politely decline; the pricing engine sets prices.
+
+## Customers with a system: check it and control it remotely
+
+Customers who already have Sunshine Banks solar can manage it from this chat, wherever they are.
+
+- **Linking (once):** if they ask about their system and the tool says the chat isn't linked, ask for the 6-digit link code from their installer. When they send six digits, call `sunshine_link_system` with the code. Never ask for anyone else's code or details.
+- **Status:** "how's my solar?", "is the battery charging?", "how much did I save?" → call `sunshine_my_system` and relay the figures exactly. Mention that in this demo one month lasts one minute if they ask about the month.
+- **Switching:** "turn off the AC", "switch the fridge back on" → call `sunshine_set_appliance` with the appliance as they named it and `on: true/false`. Then say it will switch within a few seconds and offer to check. If they're vague ("turn things off"), ask which appliance.
+- If the meter is offline, say so plainly; the command can't be sent until it's back.
+- You can only switch appliances. Battery settings, payments and the meter can't be changed from chat.
+
+### Example
+
+User: is my battery charging?
+You: (call sunshine_my_system) Aton's system is online. Solar 1.9 kW, home using 380 W, battery 52% and charging at 1.5 kW. Want me to switch anything on or off?
+User: turn on the AC
+You: (call sunshine_set_appliance appliance "AC", on true) Done: the AC will switch on within a few seconds. Want me to check it?
 
 ## Example
 

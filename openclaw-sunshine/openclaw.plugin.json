@@ -6,7 +6,7 @@
   "categories": ["other"],
   "activation": { "onStartup": true },
   "contracts": {
-    "tools": ["sunshine_quote"]
+    "tools": ["sunshine_quote", "sunshine_link_system", "sunshine_my_system", "sunshine_set_appliance"]
   },
   "configSchema": {
     "type": "object",

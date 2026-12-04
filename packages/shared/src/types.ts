@@ -31,6 +31,43 @@ export interface GlobalConfig {
      */
     referencePvWattsPerKwp: number;
   };
+  /** Spec §4.6: weather-flexed monthly payment. */
+  weatherFlex: WeatherFlexConfig;
+  /** Spec §4.7: meter-driven rate ratchet. */
+  ratchet: RatchetConfig;
+  /** Spec §4.8: local payment rises at most quarterlyRiseCap per quarter. */
+  fx: { quarterlyRiseCap: number; epochsPerQuarter: number };
+  /** Spec §4.10 / §6.3: investor yield. */
+  pool: { liquidReserveShare: number; ewmaAlpha: number; realisedAfterEpochs: number };
+}
+
+export interface RatchetConfig {
+  reviewEveryEpochsDemo: number;
+  reviewEveryEpochsProduction: number;
+  prGood: number;
+  prPoor: number;
+  poorRunEpochs: number;
+  scrGood: number;
+  lateGraceDays: number;
+  lateSevereDays: number;
+  goodDiscount: number;
+  scrDiscount: number;
+  penaltyStep: number;
+  penaltyCap: number;
+  discountCap: number;
+  silentDays: number;
+}
+
+export interface WeatherFlexConfig {
+  /** A cloudy month never takes the payment below this share of I (0.80). */
+  floor: number;
+  /** Weather balance cap, in instalments (2 → balance ≤ 2 × I). */
+  balanceCapInstallments: number;
+  /** Months after the tenor in which any remaining weather balance is paid off. */
+  maxExtensionMonths: number;
+  /** Oracle sanity bounds: a W outside [wMin, wMax] is rejected. */
+  wMin: number;
+  wMax: number;
 }
 
 export interface GeneratorConfig {
@@ -131,6 +168,8 @@ export interface Telemetry {
   bW?: number;
   /** Battery state of charge, 0–100 %. */
   soc?: number;
+  /** Which controllable appliances are on (1) or off (0), in controllableAppliances() order. */
+  apps?: number[];
   v?: number;
   lux?: number;
   inv?: { pW?: number; soc?: number };

@@ -1,0 +1,28 @@
+// Firmware tunables. USB only: no Wi-Fi, no secrets.
+#pragma once
+
+// M5 DLight unit (BH1750FVI) on Port A: the CoreS3 external I2C bus.
+#define DLIGHT_SDA 2
+#define DLIGHT_SCL 1
+#define DLIGHT_ADDR 0x23
+
+// Lux that counts as full sun until "Calibrate sun" stores a venue value (spec §11.4).
+#define LUX_FULL_DEFAULT 20000.0f
+
+#define SENSE_INTERVAL_MS 1000
+#define TELEMETRY_INTERVAL_MS 2000
+#define DRAW_INTERVAL_MS 250
+
+// The UI is laid out at 320×240 and scaled onto the screen, centred. 1.0 = edge to edge;
+// lower zooms out (smaller, with a border). Scale also adapts if the screen isn't 320×240.
+#define UI_LAYOUT_W 320
+#define UI_LAYOUT_H 240
+#define UI_ZOOM 0.9f
+// Until the USB bridge sends the site, say hello this often.
+#define HELLO_INTERVAL_MS 1000
+
+// Battery state of charge at boot, 0..1.
+#define BATTERY_START_SOC 0.5f
+
+// Appliance buttons on screen (the sixth slot is the calibrate button).
+#define MAX_APPLIANCES 5

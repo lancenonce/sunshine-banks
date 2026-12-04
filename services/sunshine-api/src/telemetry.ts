@@ -1,5 +1,5 @@
-import type { MarketsFile, Telemetry } from "@sunshine/shared";
-import type { SiteInfo, SiteStore } from "./sites.js";
+import { controllableAppliances, type ControllableAppliance, type MarketsFile, type Telemetry } from "@sunshine/shared";
+import { publicSite, type PublicSite, type SiteInfo, type SiteStore } from "./sites.js";
 
 export type { SiteInfo };
 
@@ -47,8 +47,14 @@ export interface MonthSummary {
   expectedSavingLocal: number;
 }
 
+export interface ApplianceState extends ControllableAppliance {
+  /** From the device's last reading; null when the device hasn't reported switch states. */
+  on: boolean | null;
+}
+
 export interface SiteLive {
-  site: SiteInfo;
+  site: PublicSite;
+  appliances: ApplianceState[];
   online: boolean;
   last?: Reading;
   today: DayTotals & {
@@ -227,7 +233,11 @@ export class TelemetryStore {
     const current = open && open.index === index ? open : { index, pvWs: 0, coveredSec: 0 };
     const previous = open && open.index === index - 1 ? open : closed && closed.index === index - 1 ? closed : undefined;
     return {
-      site,
+      site: publicSite(site),
+      appliances: controllableAppliances(site.loads).map((a) => ({
+        ...a,
+        on: last?.apps && a.index < last.apps.length ? last.apps[a.index] === 1 : null,
+      })),
       online: !!last && this.now() - last.receivedAt <= ONLINE_WINDOW_SEC,
       last,
       today: {

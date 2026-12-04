@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gridWatts, irradianceFromLux, loadsFromQuote, loadWatts, pvWatts, stepBattery } from "../sim-model.js";
+import { gridWatts, irradianceFromLux, loadWatts, pvWatts, stepBattery } from "../sim-model.js";
 
 describe("§11.4 lux → simulated solar", () => {
   it("maps lux to irradiance, capped at 1000 W/m²", () => {
@@ -44,16 +44,5 @@ describe("§11.4 lux → simulated solar", () => {
 
   it("no battery means grid = load − PV", () => {
     expect(stepBattery({ capWh: 0, socWh: 0 }, 1900, 380, 10)).toMatchObject({ bW: 0, gW: -1520 });
-  });
-
-  it("maps quoted loads to toggle keys with counts folded into watts", () => {
-    const loads = loadsFromQuote([
-      { name: "lights", watts: 10, count: 8 },
-      { name: "fridge", watts: 150 },
-    ]);
-    expect(loads).toEqual([
-      { key: "1", label: "8× lights", watts: 80 },
-      { key: "2", label: "fridge", watts: 150 },
-    ]);
   });
 });

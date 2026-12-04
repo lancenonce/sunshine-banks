@@ -6,7 +6,8 @@
   "scripts": {
     "sim": "tsx device-sim.ts",
     "customer": "tsx --env-file-if-exists=../.env customer.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "usb-bridge": "tsx usb-bridge.ts"
   },
   "dependencies": {
     "@sunshine/shared": "workspace:*"
