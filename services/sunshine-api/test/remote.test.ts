@@ -232,3 +232,48 @@ describe("appliance list and names", () => {
     expect(parseRequester(["telegram:1"])).toBeUndefined();
   });
 });
+
+describe("/me/agreement and the write stubs (step 2.4)", () => {
+  it("returns only the requester's own loan; unlinked accounts get not_linked", async () => {
+    const { app, add, code, link } = await makeApp();
+    const aton = await add("Aton", "abuja");
+    await add("Ngozi", "lagos");
+    await link(ATON, await code(aton.siteId));
+    const mine = await app.inject({ method: "GET", url: "/me/agreement", headers: as(ATON) });
+    expect(mine.statusCode).toBe(200);
+    expect(mine.json().agreement).toMatchObject({ agreementId: "AG-abuja-001", customerName: "Aton" });
+    const other = await app.inject({ method: "GET", url: "/me/agreement", headers: as(NGOZI) });
+    expect(other.statusCode).toBe(403);
+    expect(other.json().error).toBe("not_linked");
+    // A query string can't redirect it to someone else's loan.
+    const sneaky = await app.inject({ method: "GET", url: "/me/agreement?siteId=lagos-001", headers: as(ATON) });
+    expect(sneaky.json().agreement.agreementId).toBe("AG-abuja-001");
+  });
+
+  it("/me/system carries this month's performance", async () => {
+    const { app, add, code, link, telemetry } = await makeApp();
+    const aton = await add("Aton", "abuja");
+    await link(ATON, await code(aton.siteId));
+    await telemetry(aton.siteId);
+    const me = (await app.inject({ method: "GET", url: "/me/system", headers: as(ATON) })).json();
+    expect(me.performance).toMatchObject({ W: 1 });
+  });
+
+  it("write routes validate their bodies, then answer 501 with a sentence to relay", async () => {
+    const { app } = await makeApp();
+    const addr = "0x" + "ab".repeat(20);
+    const post = (url: string, payload: unknown) => app.inject({ method: "POST", url, headers: as(ATON), payload: payload as object });
+    for (const [url, body] of [
+      ["/agreements", { quoteId: "Q-1", borrowerAddress: addr }],
+      ["/agreements/AG-abuja-001/propose-approval", { reasoning: "Deposit received, within caps." }],
+      ["/pool/admit", { address: addr, amountUsd: 10_000 }],
+      ["/pool/withdraw-request", { address: addr, amountUsd: 500 }],
+    ] as const) {
+      const res = await post(url, body);
+      expect(res.statusCode, url).toBe(501);
+      expect(res.json().message, url).toMatch(/isn't available yet/);
+    }
+    expect((await post("/pool/admit", { address: "0x123", amountUsd: 10_000 })).statusCode).toBe(400);
+    expect((await app.inject({ method: "POST", url: "/pool/admit", payload: { address: addr, amountUsd: 10_000 } })).statusCode).toBe(401);
+  });
+});

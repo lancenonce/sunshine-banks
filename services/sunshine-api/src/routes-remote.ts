@@ -1,5 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { controllableAppliances, findAppliance } from "@sunshine/shared";
+import type { AgreementBook } from "./agreements.js";
+import type { MonthPerformance } from "./performance.js";
 import { type CommandQueue, type LinkCodes, parseRequester, type Requester } from "./remote.js";
 import { publicSite, type SiteInfo, type SiteStore } from "./sites.js";
 import type { TelemetryStore } from "./telemetry.js";
@@ -11,6 +13,9 @@ export interface RemoteDeps {
   commands: CommandQueue;
   /** Remote control trusts the requester header only behind the API token. */
   apiTokenConfigured: boolean;
+  agreements?: AgreementBook;
+  /** This month's W, PR and self-consumption for a site. */
+  performance?: (site: SiteInfo) => MonthPerformance;
 }
 
 const NOT_LINKED =
@@ -132,7 +137,20 @@ export function registerRemoteRoutes(app: FastifyInstance, deps: RemoteDeps) {
     if (!who) return reply;
     const site = linkedSite(who, reply);
     if (!site) return reply;
-    return deps.telemetry.live(site.siteId);
+    const live = deps.telemetry.live(site.siteId);
+    return deps.performance ? { ...live, performance: deps.performance(site) } : live;
+  });
+
+  // The requester's own loan: this month's due so far, weather balance, rate, recent months.
+  app.get("/me/agreement", async (req, reply) => {
+    const who = requester(req, reply);
+    if (!who) return reply;
+    const site = linkedSite(who, reply);
+    if (!site) return reply;
+    const a = deps.agreements?.forSite(site.siteId);
+    const status = a && deps.agreements?.status(a.terms.agreementId);
+    if (!status) return reply.code(404).send({ error: "no_agreement", message: "There's no loan agreement on this system yet." });
+    return { ...status, history: status.history.slice(-6) };
   });
 
   // Admin (API token): switch any site's appliance, e.g. `pnpm customer switch abuja-001 ac on`.

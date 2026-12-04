@@ -24,6 +24,83 @@ export interface MySystem {
   today: { whProduced: number; whFromSolar: number; savedLocal: number };
   month: { sunIndex: number | null; savedLocal: number; paymentLocal: number; expectedSavingLocal: number; endsAt: number; startsAt: number };
   lastMonth: { sunIndex: number | null; savedLocal: number; paymentLocal: number; coverage: number } | null;
+  performance?: Performance;
+}
+
+/** This month's weather, performance and self-use (on /me/system). */
+export interface Performance {
+  W: number;
+  wSource: string;
+  sunIndex: number | null;
+  coverage: number;
+  pr: number | null;
+  scr: number | null;
+}
+
+interface DueView {
+  dueUsd: number;
+  weatherBalanceAfterUsd: number;
+  rule: string;
+}
+interface FxView {
+  dueLocal: number;
+  chargedLocalPerUsd: number;
+  capped: boolean;
+  rule: string;
+}
+
+/** The requester's own loan (GET /me/agreement). */
+export interface MyAgreement {
+  agreement: {
+    agreementId: string;
+    customerName: string;
+    currencySymbol: string;
+    principalUsd: number;
+    apr: number;
+    tenorMonths: number;
+    installmentUsd: number;
+    fxLocalPerUsdAtStart: number;
+  };
+  state: {
+    status: "active" | "complete";
+    monthsClosed: number;
+    outstandingUsd: number;
+    apr: number;
+    installmentUsd: number;
+    weatherBalanceUsd: number;
+    maintenanceTickets: number[];
+  };
+  current:
+    | null
+    | { k: number; phase: "not-started"; startsInSec: number }
+    | { k: number; phase: "term" | "extension"; endsInSec: number; performance: Performance | null; projectedDue: DueView | null; projectedFx: FxView | null };
+  history: Array<{
+    k: number;
+    performance: Performance;
+    flexSuspended: boolean;
+    maintenanceTicket: boolean;
+    due: DueView;
+    fx: FxView;
+    ratchet?: { summary: string };
+  }>;
+}
+
+export interface PoolReport {
+  loans: { active: number; complete: number };
+  principalOutstandingUsd: number;
+  weatherBalanceUsd: number;
+  weatherDragMonths: number;
+  fxReserveUsd: number;
+  maintenanceTickets: number;
+  sitesOnline: number;
+  historyEpochs: number;
+  yield: {
+    label: "projected" | "realised";
+    projected: { projected: number; grossYield: number; servicing: number; sereelFee: number; fxReserveDrag: number; liquidityDrag: number; assumptions: string[] };
+    realised: { value: number | null; epochs: number };
+  };
+  arrears: { count: number; note: string };
+  tranches: { note: string };
 }
 
 export interface SwitchResult {
@@ -106,6 +183,31 @@ export class SunshineClient {
 
   setAppliance(requester: string, appliance: string, on: boolean, signal?: AbortSignal) {
     return this.request<SwitchResult>("POST", "/me/appliances", { appliance, on }, signal, requester);
+  }
+
+  myAgreement(requester: string, signal?: AbortSignal) {
+    return this.request<MyAgreement>("GET", "/me/agreement", undefined, signal, requester);
+  }
+
+  poolReport(signal?: AbortSignal) {
+    return this.request<PoolReport>("GET", "/pool/report", undefined, signal);
+  }
+
+  // Write actions (optional tools). The API answers 501 until the chain lands (step 3.6).
+  createAgreement(requester: string, body: { quoteId: string; borrowerAddress: string }, signal?: AbortSignal) {
+    return this.request<{ message: string }>("POST", "/agreements", body, signal, requester);
+  }
+
+  proposeApproval(requester: string | undefined, agreementId: string, reasoning: string, signal?: AbortSignal) {
+    return this.request<{ message: string }>("POST", `/agreements/${encodeURIComponent(agreementId)}/propose-approval`, { reasoning }, signal, requester);
+  }
+
+  admitInvestor(requester: string, body: { address: string; amountUsd: number }, signal?: AbortSignal) {
+    return this.request<{ message: string }>("POST", "/pool/admit", body, signal, requester);
+  }
+
+  requestWithdrawal(requester: string, body: { address: string; amountUsd: number }, signal?: AbortSignal) {
+    return this.request<{ message: string }>("POST", "/pool/withdraw-request", body, signal, requester);
   }
 
   async request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, requester?: string): Promise<T> {

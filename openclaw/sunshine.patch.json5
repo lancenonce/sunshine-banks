@@ -18,7 +18,7 @@
       "sunshine-borrower": {
         name: "Sunshine (borrower desk)",
         workspace: "~/.openclaw/workspace-sunshine-borrower",
-        identity: { name: "Sunshine" },
+        identity: { name: "Sunshine Banks" },
         // Only our skill: no bundled skills reach strangers on Telegram.
         skills: ["sunshine-borrower"],
         // Only Sunshine tools: no shell, files, browser or cron for a public bot.
@@ -26,7 +26,7 @@
         // safe but slow and adds an unexplained "exec" tool to a public bot.
         // Remote-control tools act only on the system linked to the verified Telegram sender.
         tools: {
-          allow: ["sunshine_quote", "sunshine_link_system", "sunshine_my_system", "sunshine_set_appliance"],
+          allow: ["sunshine_quote", "sunshine_link_system", "sunshine_my_system", "sunshine_set_appliance", "sunshine_agreement_status", "sunshine_site_live"],
           codeMode: false,
         },
       },

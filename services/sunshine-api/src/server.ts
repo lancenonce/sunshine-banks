@@ -16,7 +16,7 @@ import { registerRemoteRoutes } from "./routes-remote.js";
 import { registerSiteRoutes } from "./routes-sites.js";
 import { CommandQueue, LinkCodes } from "./remote.js";
 import { registerTelemetryRoutes } from "./routes-telemetry.js";
-import { SiteStore } from "./sites.js";
+import { SiteStore, type SiteInfo } from "./sites.js";
 import { TelemetryStore } from "./telemetry.js";
 
 export interface BuildOptions {
@@ -128,14 +128,23 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
   }));
 
   registerQuoteRoutes(app, { file, climatology: state.climatology, quotes: state.quotes, fxLocalPerUsd: (m) => state.fx[m] });
-  registerTelemetryRoutes(app, telemetry, commands, (site) => {
+  const performanceNow = (site: SiteInfo) => {
     const idx = telemetry.currentEpoch();
     const elapsed = Math.max(1, telemetry.nowSec() - idx * telemetry.epochSeconds);
     return monthPerformance(site, idx, telemetry.monthTotals(site.siteId, idx), telemetry, weather, file, elapsed);
-  });
+  };
+  registerTelemetryRoutes(app, telemetry, commands, performanceNow);
   registerSiteRoutes(app, { sites, telemetry, quotes: state.quotes, commands, agreements });
   registerAgreementRoutes(app, agreements);
-  registerRemoteRoutes(app, { sites, telemetry: state.telemetry, codes, commands, apiTokenConfigured: !!opts.env.apiToken });
+  registerRemoteRoutes(app, {
+    sites,
+    telemetry,
+    codes,
+    commands,
+    apiTokenConfigured: !!opts.env.apiToken,
+    agreements,
+    performance: performanceNow,
+  });
   registerDashboardRoutes(app);
 
   return { app, state };

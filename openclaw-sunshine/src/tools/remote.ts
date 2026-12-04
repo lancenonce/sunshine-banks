@@ -22,10 +22,10 @@ export function requesterFrom(ctx: RequesterContext): string | undefined {
   return `${channel}:${sender}`;
 }
 
-const NO_SENDER =
+export const NO_SENDER =
   "this chat has no verified sender, so personal system controls are unavailable here. Ask the user to message the bot directly in Telegram.";
 
-function apiFailure(tool: string, e: unknown): ToolResult {
+export function apiFailure(tool: string, e: unknown): ToolResult {
   if (e instanceof SunshineApiError) {
     if (e.code === "not_linked") {
       return failure(
