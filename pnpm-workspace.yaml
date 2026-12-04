@@ -7,7 +7,15 @@ packages:
 
 allowBuilds:
   esbuild: true
+  # openclaw is a devDependency of the plugin for types only; the global CLI runs the gateway.
+  openclaw: false
+  "@google/genai": false
+  protobufjs: false
 
 # light-my-request >=6.8 needs cookie@2 (ESM-only), which Node <22.12 cannot require().
+minimumReleaseAgeExclude:
+  - "@openclaw/ai@2026.12.2"
+  - openclaw@2026.12.2
+
 overrides:
   light-my-request: 6.6.0

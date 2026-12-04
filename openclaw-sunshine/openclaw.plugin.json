@@ -1,0 +1,25 @@
+{
+  "id": "sunshine",
+  "name": "Sunshine",
+  "description": "Weather-flexed solar financing: quotes, agreements, pool, editable memory, visible work, thoughtful reminders, CoreS3 companion.",
+  "version": "0.1.0",
+  "categories": ["other"],
+  "activation": { "onStartup": true },
+  "contracts": {
+    "tools": ["sunshine_quote"]
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "apiBaseUrl": { "type": "string", "description": "sunshine-api base URL, e.g. http://localhost:8787" },
+      "apiToken": { "type": "string", "description": "Bearer token for sunshine-api" },
+      "approverChatId": { "type": "string", "description": "Telegram chat that receives proposals needing co-sign" },
+      "companionUrl": { "type": "string", "description": "CoreS3 companion base URL on the LAN" },
+      "quietHours": { "type": "string", "default": "21:00-07:00" },
+      "maxRemindersPerMonth": { "type": "integer", "default": 4 },
+      "timeoutMs": { "type": "integer", "default": 15000 }
+    },
+    "required": ["apiBaseUrl"]
+  }
+}
