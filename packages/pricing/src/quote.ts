@@ -102,7 +102,6 @@ export function quote(input: QuoteInput, ctx: QuoteContext): Quote {
   const el = expectedLoss(climatology, g, { loansInMarket: ctx.loansInMarket, installerScore: ctx.installerScore });
   const apr = aprBuildUp(market, g, el);
   const y = requestedSizing.yKwhPerKwpMonth;
-  const days = g.daysPerMonth;
 
   const evaluate = (stage: LadderStage, kwp: number, batteryKwh: number, tenorMonths: number, depositShare: number): Candidate => {
     const price = priceSystem({ kwp, batteryKwh }, market, {
@@ -111,14 +110,12 @@ export function quote(input: QuoteInput, ctx: QuoteContext): Quote {
       depositShare,
       requestedDepositUsd: input.requestedDepositUsd,
     });
-    const coveredKwhMonth = (load.daytimeKwhDay + (batteryKwh > 0 ? load.eveningKwhDay : 0)) * days;
     const affordability = checkAffordability({
       spend,
-      load,
-      coveredKwhMonth,
-      productionKwhMonth: kwp * y,
-      installmentLocal: price.installmentLocal,
       market,
+      productionKwhMonth: kwp * y,
+      coveredShare: batteryKwh > 0 ? 1 : load.daytimeShare,
+      installmentLocal: price.installmentLocal,
     });
     return { stage, kwp, batteryKwh, tenorMonths, depositShare: price.depositShare, price, affordability };
   };
@@ -188,6 +185,7 @@ export function quote(input: QuoteInput, ctx: QuoteContext): Quote {
   const a = offer.affordability;
   const system = offer.batteryKwh > 0 ? `${offer.kwp} kWp solar + ${offer.batteryKwh} kWh battery` : `${offer.kwp} kWp solar`;
   const fxNote = `at ${market.currencySymbol}${fx.toLocaleString("en-US")}/$`;
+  const perKwh = (x: number) => `${market.currencySymbol}${Math.round(x).toLocaleString("en-US")}/kWh`;
 
   const math: Quote["math"] = [
     { label: "Today's spend (C)", value: `${formatLocal(spend.c, market)}/month (grid ${formatLocal(spend.cGrid, market)} + generator ${formatLocal(spend.cGen, market)})` },
@@ -204,12 +202,16 @@ export function quote(input: QuoteInput, ctx: QuoteContext): Quote {
     },
     { label: "Payment (I)", value: `${formatUsd(p.installmentUsd)}/month × ${p.tenorMonths} = ${formatLocal(p.installmentLocal, market)} ${fxNote}` },
     {
+      label: "Energy bought today",
+      value: `${a.purchased.generatorKwhMonth.toFixed(0)} kWh generator at ${perKwh(a.purchased.generatorCostPerKwh)} + ${a.purchased.gridKwhMonth.toFixed(0)} kWh grid at ${perKwh(a.purchased.gridCostPerKwh)}`,
+    },
+    {
       label: "Solar replaces",
-      value: `${a.displacedKwhMonth.toFixed(0)} kWh/month × ${market.currencySymbol}${Math.round(a.effectiveCostPerKwh).toLocaleString("en-US")}/kWh ≈ ${formatLocal(a.cDisplaced, market)}`,
+      value: `${a.displacedGeneratorKwh.toFixed(0)} kWh generator + ${a.displacedGridKwh.toFixed(0)} kWh grid${offer.batteryKwh > 0 ? "" : ` (daytime only, ${pct(a.coveredShare, 0)} of use)`} ≈ ${formatLocal(a.cDisplaced, market)}/month saved`,
     },
     {
       label: "Affordability",
-      value: `${formatLocal(p.installmentLocal, market)} ${a.passes ? "≤" : ">"} ${market.affordabilityAlpha} × ${formatLocal(a.cDisplaced, market)} = ${formatLocal(a.capLocal, market)} ${a.passes ? "✓" : "✗"}`,
+      value: `${formatLocal(p.installmentLocal, market)} ${a.passes ? "≤" : ">"} ${market.affordabilityAlpha} × ${formatLocal(a.cDisplaced, market)} saved = ${formatLocal(a.capLocal, market)} ${a.passes ? "✓" : "✗"}`,
     },
     { label: "Ladder", value: offer.stage === "base" ? "no changes needed" : adjustments.join("; ") },
   ];
@@ -219,17 +221,20 @@ export function quote(input: QuoteInput, ctx: QuoteContext): Quote {
   if (status === "ok") {
     lines.push(`Proposed: ${system}.`);
     lines.push(
-      `Your payment: about ${formatLocal(p.installmentLocal, market)}/month (${formatUsd(p.installmentUsd)} ${fxNote}), ${p.tenorMonths} months. That is under your cap of ${formatLocal(a.capLocal, market)}.`,
+      `Your payment: about ${formatLocal(p.installmentLocal, market)}/month (${formatUsd(p.installmentUsd)} ${fxNote}), ${p.tenorMonths} months.`,
     );
+    lines.push(`We expect solar to save you about ${formatLocal(a.cDisplaced, market)}/month, so you pay less than you save.`);
     lines.push("Cloudy months cost less; sunny months make it up.");
     lines.push(`Deposit: ${formatLocal(p.depositUsd * fx, market)} (${formatUsd(p.depositUsd)}).`);
     if (adjustments.length) lines.push(`To keep it affordable: ${adjustments.join("; ")}.`);
     if (suggestBattery) lines.push("A battery could help with your evening use; ask for a quote with one.");
   } else {
     lines.push(
-      `We could not find a system that keeps your payment under ${pct(market.affordabilityAlpha, 0)} of what solar would save you. The closest was ${system} at about ${formatLocal(p.installmentLocal, market)}/month against a cap of ${formatLocal(a.capLocal, market)}.`,
+      `The best system for you (${system}) would cost about ${formatLocal(p.installmentLocal, market)}/month, but we expect it to save you only about ${formatLocal(a.cDisplaced, market)}/month right now.`,
     );
-    lines.push("We can add you to the waitlist and tell you when prices or rates change.");
+    lines.push(
+      "We don't want you paying more than you save, so we can add you to the waitlist and let you know when prices or rates change.",
+    );
   }
 
   return {

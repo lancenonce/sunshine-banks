@@ -1,0 +1,50 @@
+// OpenClaw gateway config for Sunshine (spec §7.1). Setup order (see scripts/setup-openclaw.sh):
+//   1. openclaw onboard --auth-choice deepseek-api-key --skip-channels --skip-daemon --skip-bootstrap
+//   2. openclaw agents add sunshine-borrower --non-interactive \
+//        --workspace ~/.openclaw/workspace-sunshine-borrower --model deepseek/deepseek-v4-pro
+//      (adding the agent through this patch fails model validation: the onboarding default model
+//       is pinned to an auth profile the new agent cannot see yet)
+//   3. openclaw config patch --file openclaw/sunshine.patch.json5
+// Secrets stay in the repo .env; start the gateway from the repo root so it loads them.
+{
+  agents: {
+    defaults: {
+      // Onboarding stored the DeepSeek auth profile under "claw-agent"; new agents inherit it from there.
+      authInheritance: { agentId: "claw-agent" },
+    },
+    // Model: inherits the onboarding default (deepseek/deepseek-v4-pro). deepseek-flash did not
+    // validate against this account at setup time; revisit with `openclaw models list --refresh`.
+    entries: {
+      "sunshine-borrower": {
+        name: "Sunshine (borrower desk)",
+        workspace: "~/.openclaw/workspace-sunshine-borrower",
+        identity: { name: "Sunshine" },
+        // Only our skill: no bundled skills reach strangers on Telegram.
+        skills: ["sunshine-borrower"],
+        // Only Sunshine tools: no shell, files, browser or cron for a public bot.
+        // codeMode off: call tools directly. Auto mode wraps calls in JS programs (exec), which is
+        // safe but slow and adds an unexplained "exec" tool to a public bot.
+        tools: { allow: ["sunshine_quote"], codeMode: false },
+      },
+    },
+  },
+  channels: {
+    telegram: {
+      defaultAccount: "borrower",
+      accounts: {
+        borrower: {
+          enabled: true,
+          botToken: "${TG_BORROWER_TOKEN}",
+          // pairing: new DMs get a code the operator approves. Switch to open for the demo.
+          dmPolicy: "pairing",
+        },
+      },
+    },
+  },
+  bindings: [{ agentId: "sunshine-borrower", match: { channel: "telegram", accountId: "borrower" } }],
+  plugins: {
+    entries: {
+      sunshine: { config: { apiBaseUrl: "http://localhost:8787" } },
+    },
+  },
+}

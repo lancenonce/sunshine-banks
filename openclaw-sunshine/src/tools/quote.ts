@@ -5,7 +5,7 @@ import { failure, type ToolResult } from "./result.js";
 const Load = Type.Object(
   {
     name: Type.String({
-      description: "Appliance key: lights, fan, fridge, tv, pump, ac, shop. Other names need watts and hoursPerDay.",
+      description: "Appliance key: lights (one LED bulb; use count for bulbs), fan, fridge, tv, pump, ac, shop. Other names need watts and hoursPerDay.",
     }),
     count: Type.Optional(Type.Integer({ minimum: 1, maximum: 50, description: "How many of this appliance. Default 1." })),
     watts: Type.Optional(Type.Number({ minimum: 0, description: "Only if the user gave it or the appliance is not a known key." })),

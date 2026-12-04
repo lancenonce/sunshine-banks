@@ -2,7 +2,7 @@ import type { QuoteInput } from "./types.js";
 
 /**
  * Demo personas (spec §3, §4.9). Loads are spelled out in full so these stay pure data.
- * Lagos is tuned to land on the spec's 2 kWp + 5 kWh; Kigali on 3 kWp with no battery.
+ * Lagos lands on the spec's 2 kWp + 5 kWh (deposit raised to 20%); Kigali on 3 kWp, no battery, 48 months.
  */
 export const PERSONAS: Record<"lagos" | "kigali", { label: string; siteId: string; input: QuoteInput }> = {
   lagos: {

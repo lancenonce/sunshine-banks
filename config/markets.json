@@ -68,7 +68,7 @@
     }
   },
   "appliances": {
-    "lights":   { "label": "Lights (LED, whole home)", "watts": 60,  "hoursPerDay": 6,  "daytimeShare": 0.2 },
+    "lights":   { "label": "LED bulb (count each bulb)", "watts": 10, "hoursPerDay": 6,  "daytimeShare": 0.2 },
     "fan":      { "label": "Fan",                      "watts": 70,  "hoursPerDay": 8,  "daytimeShare": 0.6 },
     "fridge":   { "label": "Fridge",                   "watts": 150, "hoursPerDay": 10, "daytimeShare": 0.5 },
     "tv":       { "label": "TV",                       "watts": 90,  "hoursPerDay": 5,  "daytimeShare": 0.3 },
