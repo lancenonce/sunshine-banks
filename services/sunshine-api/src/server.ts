@@ -3,9 +3,13 @@ import Fastify, { type FastifyInstance } from "fastify";
 import websocket from "@fastify/websocket";
 import { epochSeconds, loadMarkets, type Market, type MarketsFile } from "@sunshine/shared";
 import { FORMULA_VERSION } from "@sunshine/pricing";
+import { AgreementBook } from "./agreements.js";
 import { ClimatologyService, type Fetcher } from "./climatology.js";
+import { openDb, type Db } from "./db.js";
 import type { ApiEnv } from "./env.js";
+import { monthPerformance, WeatherIndex } from "./performance.js";
 import { QuoteStore } from "./quotes.js";
+import { registerAgreementRoutes } from "./routes-agreements.js";
 import { registerQuoteRoutes } from "./routes-quote.js";
 import { registerDashboardRoutes } from "./routes-dashboard.js";
 import { registerRemoteRoutes } from "./routes-remote.js";
@@ -32,6 +36,9 @@ export interface AppState {
   climatology: ClimatologyService;
   sites: SiteStore;
   telemetry: TelemetryStore;
+  db: Db;
+  agreements: AgreementBook;
+  weather: WeatherIndex;
   /** Live FX overrides set by /demo/fx (step 3.8). */
   fx: Partial<Record<Market, number>>;
 }
@@ -43,9 +50,22 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
   const clock = opts.now ?? (() => Date.now() / 1000);
   const commands = new CommandQueue(clock);
   const codes = new LinkCodes(clock);
+  const db = openDb(join(opts.env.dataDir, "sunshine.db"));
+  const weather = new WeatherIndex();
+  const fx: AppState["fx"] = {};
+  const telemetry = new TelemetryStore(file, sites, opts.now, opts.epochSeconds ?? epochSeconds(file, { env: process.env }), db);
+  const agreements = new AgreementBook({
+    db,
+    file,
+    sites,
+    telemetry,
+    weather,
+    fxNow: (m) => fx[m] ?? file.markets[m].fxLocalPerUsd,
+  });
+  agreements.openMissing();
   const state: AppState = {
     file,
-    quotes: new QuoteStore(),
+    quotes: new QuoteStore(db),
     climatology: new ClimatologyService({
       cacheDir: join(opts.env.dataDir, "cache"),
       offline: opts.env.offline,
@@ -53,9 +73,26 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
       log: (m) => app.log.warn(m),
     }),
     sites,
-    telemetry: new TelemetryStore(file, sites, opts.now, opts.epochSeconds ?? epochSeconds(file, { env: process.env })),
-    fx: {},
+    telemetry,
+    db,
+    agreements,
+    weather,
+    fx,
   };
+
+  // Close finished billing months as they end, not only when someone reads them.
+  const ticker = setInterval(() => {
+    try {
+      agreements.catchUpAll();
+    } catch (e) {
+      app.log.error(e);
+    }
+  }, Math.max(1, telemetry.epochSeconds / 4) * 1000);
+  ticker.unref();
+  app.addHook("onClose", async () => {
+    clearInterval(ticker);
+    db.close();
+  });
 
   await app.register(websocket);
 
@@ -91,8 +128,13 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
   }));
 
   registerQuoteRoutes(app, { file, climatology: state.climatology, quotes: state.quotes, fxLocalPerUsd: (m) => state.fx[m] });
-  registerTelemetryRoutes(app, state.telemetry, commands);
-  registerSiteRoutes(app, { sites, telemetry: state.telemetry, quotes: state.quotes, commands });
+  registerTelemetryRoutes(app, telemetry, commands, (site) => {
+    const idx = telemetry.currentEpoch();
+    const elapsed = Math.max(1, telemetry.nowSec() - idx * telemetry.epochSeconds);
+    return monthPerformance(site, idx, telemetry.monthTotals(site.siteId, idx), telemetry, weather, file, elapsed);
+  });
+  registerSiteRoutes(app, { sites, telemetry, quotes: state.quotes, commands, agreements });
+  registerAgreementRoutes(app, agreements);
   registerRemoteRoutes(app, { sites, telemetry: state.telemetry, codes, commands, apiTokenConfigured: !!opts.env.apiToken });
   registerDashboardRoutes(app);
 

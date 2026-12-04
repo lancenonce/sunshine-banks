@@ -43,7 +43,7 @@ describe("POST /quote", () => {
     const res = await app.inject({ method: "POST", url: "/quote", payload: PERSONAS.lagos.input });
     expect(res.statusCode).toBe(200);
     const body = res.json();
-    expect(body.quoteId).toMatch(/^Q-1-/);
+    expect(body.quoteId).toMatch(/^Q-[0-9a-z]+-[0-9a-f]{4}$/);
     expect(body.quote.status).toBe("ok");
     expect(body.quote.climatologySource).toBe("nasa-power");
     expect(body.climatology.sourceHash).toMatch(/^[0-9a-f]{64}$/);

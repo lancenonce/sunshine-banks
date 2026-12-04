@@ -1,4 +1,5 @@
 import { controllableAppliances, type ControllableAppliance, type MarketsFile, type Telemetry } from "@sunshine/shared";
+import type { Db } from "./db.js";
 import { publicSite, type PublicSite, type SiteInfo, type SiteStore } from "./sites.js";
 
 export type { SiteInfo };
@@ -70,12 +71,17 @@ export interface SiteLive {
   devices: string[];
 }
 
-interface EpochAcc {
+/** Raw meter totals for one billing month. */
+export interface MonthTotals {
   index: number;
   /** PV energy in W·s. */
   pvWs: number;
+  /** Seconds of the month the device reported. */
   coveredSec: number;
+  /** Solar Wh used on site (produced − exported). */
+  selfWh: number;
 }
+type EpochAcc = MonthTotals;
 
 const emptyDay = (date: string): DayTotals => ({
   date,
@@ -91,7 +97,10 @@ export function localDate(unixSec: number, utcOffsetHours: number): string {
   return new Date((unixSec + utcOffsetHours * 3600) * 1000).toISOString().slice(0, 10);
 }
 
-/** In-memory live telemetry; persistence arrives with SQLite in step 2.3. */
+/**
+ * Live telemetry. Readings and today's totals live in memory (display only); each closed
+ * billing month's totals are saved to SQLite, which agreements bill from.
+ */
 export class TelemetryStore {
   private last = new Map<string, Reading>();
   private day = new Map<string, DayTotals>();
@@ -107,7 +116,45 @@ export class TelemetryStore {
     private readonly now: () => number = () => Date.now() / 1000,
     /** One billing month in seconds (60 in the demo). */
     private readonly epochSec: number = file.global.epoch.demoSeconds,
+    private readonly db?: Db,
   ) {}
+
+  get epochSeconds(): number {
+    return this.epochSec;
+  }
+
+  /** The store's clock, unix seconds. */
+  nowSec(): number {
+    return this.now();
+  }
+
+  /** Index of the billing month that contains `now`. */
+  currentEpoch(): number {
+    return Math.floor(this.now() / this.epochSec);
+  }
+
+  /** A month's meter totals: in memory if recent, else from SQLite; undefined if the device never reported. */
+  monthTotals(siteId: string, index: number): MonthTotals | undefined {
+    for (const acc of [this.epochs.get(siteId), this.closedMonths.get(siteId)]) {
+      if (acc && acc.index === index) return { ...acc };
+    }
+    const row = this.db
+      ?.prepare("SELECT idx, pv_ws, covered_sec, self_wh FROM site_months WHERE site_id = ? AND idx = ?")
+      .get(siteId, index) as { idx: number; pv_ws: number; covered_sec: number; self_wh: number } | undefined;
+    return row ? { index: row.idx, pvWs: row.pv_ws, coveredSec: row.covered_sec, selfWh: row.self_wh } : undefined;
+  }
+
+  /** Device sun index for a month: average PV ÷ normal-sun PV for this system. */
+  sunIndexOf(site: SiteInfo, m: MonthTotals | undefined): number | null {
+    const refW = site.kwp * this.file.global.epoch.referencePvWattsPerKwp;
+    return m && m.coveredSec > 0 && refW > 0 ? m.pvWs / m.coveredSec / refW : null;
+  }
+
+  private saveMonth(siteId: string, m: MonthTotals): void {
+    this.db
+      ?.prepare("INSERT OR REPLACE INTO site_months (site_id, idx, pv_ws, covered_sec, self_wh) VALUES (?, ?, ?, ?, ?)")
+      .run(siteId, m.index, m.pvWs, m.coveredSec, m.selfWh);
+  }
 
   listSites(): SiteInfo[] {
     return this.sites.list();
@@ -125,24 +172,27 @@ export class TelemetryStore {
     this.devices.delete(siteId);
     this.epochs.delete(siteId);
     this.closedMonths.delete(siteId);
+    this.db?.prepare("DELETE FROM site_months WHERE site_id = ?").run(siteId);
   }
 
   /** The site's accumulator for epoch `index`, closing the previous one if it rolled over. */
   private epochAcc(siteId: string, index: number): EpochAcc {
     let acc = this.epochs.get(siteId);
     if (acc && acc.index === index) return acc;
-    if (acc) this.closedMonths.set(siteId, acc);
-    acc = { index, pvWs: 0, coveredSec: 0 };
+    if (acc) {
+      this.closedMonths.set(siteId, acc);
+      this.saveMonth(siteId, acc);
+    }
+    acc = { index, pvWs: 0, coveredSec: 0, selfWh: 0 };
     this.epochs.set(siteId, acc);
     return acc;
   }
 
   private summarize(site: SiteInfo, acc: EpochAcc, open: boolean): MonthSummary {
-    const refW = site.kwp * this.file.global.epoch.referencePvWattsPerKwp;
     const { expectedSavingLocal, paymentLocal } = site.economics;
     const startsAt = acc.index * this.epochSec;
     const elapsed = open ? Math.min(this.epochSec, Math.max(0, this.now() - startsAt)) : this.epochSec;
-    const sunIndex = acc.coveredSec > 0 && refW > 0 ? acc.pvWs / acc.coveredSec / refW : null;
+    const sunIndex = this.sunIndexOf(site, acc);
     return {
       index: acc.index,
       startsAt,
@@ -193,6 +243,7 @@ export class TelemetryStore {
         totals.whSelfConsumed += Math.max(0, pv - exp);
         acc.pvWs += pv * 3600;
         acc.coveredSec += dt;
+        acc.selfWh += Math.max(0, pv - exp);
       }
     }
     totals.readings += 1;
@@ -230,7 +281,7 @@ export class TelemetryStore {
     const index = Math.floor(this.now() / this.epochSec);
     const open = this.epochs.get(siteId);
     const closed = this.closedMonths.get(siteId);
-    const current = open && open.index === index ? open : { index, pvWs: 0, coveredSec: 0 };
+    const current = open && open.index === index ? open : { index, pvWs: 0, coveredSec: 0, selfWh: 0 };
     const previous = open && open.index === index - 1 ? open : closed && closed.index === index - 1 ? closed : undefined;
     return {
       site: publicSite(site),

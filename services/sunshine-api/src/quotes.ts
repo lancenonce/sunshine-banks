@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { Quote } from "@sunshine/pricing";
+import type { Db } from "./db.js";
 
 export interface StoredQuote {
   quoteId: string;
@@ -9,20 +10,19 @@ export interface StoredQuote {
   climatology: { source: string; sourceHash?: string };
 }
 
-/** In-memory for now; moves to SQLite in step 2.3. */
+/** Quotes in SQLite, so a quote can still be accepted after an API restart. */
 export class QuoteStore {
-  private byId = new Map<string, StoredQuote>();
-  private seq = 0;
+  constructor(private readonly db: Db) {}
 
   add(entry: Omit<StoredQuote, "quoteId" | "createdAt">): StoredQuote {
-    this.seq += 1;
-    const quoteId = `Q-${this.seq}-${randomBytes(2).toString("hex")}`;
-    const stored = { quoteId, createdAt: new Date().toISOString(), ...entry };
-    this.byId.set(quoteId, stored);
+    const quoteId = `Q-${Date.now().toString(36)}-${randomBytes(2).toString("hex")}`;
+    const stored: StoredQuote = { quoteId, createdAt: new Date().toISOString(), ...entry };
+    this.db.prepare("INSERT INTO quotes (quote_id, created_at, body) VALUES (?, ?, ?)").run(quoteId, stored.createdAt, JSON.stringify(stored));
     return stored;
   }
 
   get(id: string): StoredQuote | undefined {
-    return this.byId.get(id);
+    const row = this.db.prepare("SELECT body FROM quotes WHERE quote_id = ?").get(id) as { body: string } | undefined;
+    return row ? (JSON.parse(row.body) as StoredQuote) : undefined;
   }
 }

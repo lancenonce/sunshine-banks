@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import type { AgreementBook } from "./agreements.js";
 import type { QuoteStore } from "./quotes.js";
 import type { CommandQueue } from "./remote.js";
 import { publicSite, SiteError, type RegisterSite, type SiteStore } from "./sites.js";
@@ -34,7 +35,10 @@ const acceptSchema = {
  * Customer sites (writes need the API token; reads stay public for the dashboard).
  * A site is booked from an accepted quote, or registered directly for demos.
  */
-export function registerSiteRoutes(app: FastifyInstance, deps: { sites: SiteStore; telemetry: TelemetryStore; quotes: QuoteStore; commands: CommandQueue }) {
+export function registerSiteRoutes(
+  app: FastifyInstance,
+  deps: { sites: SiteStore; telemetry: TelemetryStore; quotes: QuoteStore; commands: CommandQueue; agreements: AgreementBook },
+) {
   const create = (body: RegisterSite) => {
     try {
       return deps.sites.register(body);
@@ -45,13 +49,16 @@ export function registerSiteRoutes(app: FastifyInstance, deps: { sites: SiteStor
   };
 
   app.post<{ Body: RegisterSite }>("/sites", { schema: { body: registerSchema } }, async (req, reply) => {
-    return reply.code(201).send({ site: publicSite(create(req.body)) });
+    const site = create(req.body);
+    const agreement = deps.agreements.open(site);
+    return reply.code(201).send({ site: publicSite(site), agreementId: agreement.terms.agreementId });
   });
 
   app.delete<{ Params: { id: string } }>("/sites/:id", async (req, reply) => {
     if (!deps.sites.remove(req.params.id)) return reply.code(404).send({ error: "site not found" });
     deps.telemetry.forget(req.params.id);
     deps.commands.clear(req.params.id);
+    deps.agreements.removeForSite(req.params.id);
     return { ok: true };
   });
 
@@ -64,7 +71,7 @@ export function registerSiteRoutes(app: FastifyInstance, deps: { sites: SiteStor
       if (!stored) return reply.code(404).send({ error: "quote not found" });
       if (stored.quote.status !== "ok") return reply.code(409).send({ error: "this quote has no affordable offer to accept" });
       const existing = deps.sites.list().find((s) => s.quoteId === stored.quoteId);
-      if (existing) return { site: publicSite(existing) };
+      if (existing) return { site: publicSite(existing), agreementId: deps.agreements.open(existing, stored).terms.agreementId };
       const { offer, currency, currencySymbol } = stored.quote;
       const site = create({
         customerName: req.body.customerName,
@@ -85,7 +92,8 @@ export function registerSiteRoutes(app: FastifyInstance, deps: { sites: SiteStor
         },
         loads: stored.quote.input.loads,
       });
-      return reply.code(201).send({ site: publicSite(site) });
+      const agreement = deps.agreements.open(site, stored);
+      return reply.code(201).send({ site: publicSite(site), agreementId: agreement.terms.agreementId });
     },
   );
 }

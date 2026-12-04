@@ -2,11 +2,13 @@
  * Manage customer sites on the API (the cards on the dashboard).
  *
  *   pnpm customer add --name "Chidi" --city abuja --kwp 2.5 --battery 8 [--payment 38900] [--cost-per-kwh 707]
- *   pnpm customer accept Q-3-ab12 --name "Chidi"     # book the site from an accepted quote
+ *   pnpm customer accept Q-mi8x2k-ab12 --name "Chidi"     # book the site from an accepted quote
  *   pnpm customer list
  *   pnpm customer remove abuja-001
  *   pnpm customer link-code abuja-001                 # 6-digit code the customer sends the bot
  *   pnpm customer switch abuja-001 ac on              # remote-control an appliance (admin)
+ *   pnpm customer agreement abuja-001                 # the loan: this month's due, history, rate
+ *   pnpm customer pool                                # pool report: projected/realised yield
  *
  * Reads API_TOKEN and SUNSHINE_API_URL from the repo .env.
  */
@@ -139,7 +141,90 @@ switch (cmd) {
     console.log(`removed ${arg}`);
     break;
   }
+  case "agreement": {
+    const siteId = need(arg, "site id");
+    printAgreement((await call("GET", `/agreements/AG-${encodeURIComponent(siteId)}`)) as AgreementStatus);
+    break;
+  }
+  case "pool": {
+    printPool((await call("GET", "/pool/report")) as PoolReport);
+    break;
+  }
   default:
-    console.error("usage: pnpm customer add|accept|list|link-code|switch|remove …  (see scripts/customer.ts)");
+    console.error("usage: pnpm customer add|accept|list|link-code|switch|agreement|pool|remove …  (see scripts/customer.ts)");
     process.exit(1);
+}
+
+// ---- agreement and pool printing -------------------------------------------------------
+
+interface Perf { W: number; wSource: string; sunIndex: number | null; coverage: number; pr: number | null; scr: number | null }
+interface Due { dueUsd: number; weatherBalanceAfterUsd: number; rule: string }
+interface Fx { dueLocal: number; capped: boolean; rule: string }
+interface Month { k: number; performance: Perf; flexSuspended: boolean; maintenanceTicket: boolean; due: Due; fx: Fx; ratchet?: { summary: string } }
+interface AgreementStatus {
+  agreement: { agreementId: string; customerName: string; currencySymbol: string; source: string; principalUsd: number; apr: number; tenorMonths: number; installmentUsd: number };
+  state: { status: string; monthsClosed: number; outstandingUsd: number; apr: number; installmentUsd: number; weatherBalanceUsd: number; fxReserveUsd: number; maintenanceTickets: number[] };
+  current: null | { k: number; phase: string; startsInSec?: number; endsInSec?: number; performance?: Perf | null; projectedDue?: Due | null; projectedFx?: Fx | null };
+  history: Month[];
+}
+interface PoolReport {
+  loans: { active: number; complete: number };
+  principalOutstandingUsd: number;
+  weatherBalanceUsd: number;
+  weatherDragMonths: number;
+  fxReserveUsd: number;
+  maintenanceTickets: number;
+  sitesOnline: number;
+  historyEpochs: number;
+  yield: { label: string; projected: { projected: number; assumptions: string[] }; realised: { value: number | null } };
+}
+
+// Function declarations (hoisted): the command switch above runs before later consts exist.
+function usd(n: number) {
+  return `$${n.toFixed(2)}`;
+}
+function pct(n: number | null) {
+  return n === null ? "–" : `${(n * 100).toFixed(0)}%`;
+}
+function perfText(p: Perf) {
+  return `W ${p.W.toFixed(2)} · PR ${p.pr ?? "–"} · self-use ${pct(p.scr)} · meter ${pct(p.coverage)}`;
+}
+
+function printAgreement(s: AgreementStatus) {
+  const { agreement: t, state: st } = s;
+  const local = (n: number) => `${t.currencySymbol}${Math.round(n).toLocaleString("en-US")}`;
+  console.log(`${t.agreementId}  ${t.customerName}  (${t.source})  ${st.status}`);
+  console.log(
+    `  principal ${usd(t.principalUsd)} over ${t.tenorMonths} months · rate ${(st.apr * 100).toFixed(2)}%` +
+      `${st.apr !== t.apr ? ` (quoted ${(t.apr * 100).toFixed(2)}%)` : ""} · instalment ${usd(st.installmentUsd)}`,
+  );
+  console.log(
+    `  month ${st.monthsClosed}/${t.tenorMonths} closed · outstanding ${usd(st.outstandingUsd)} · weather balance ${usd(st.weatherBalanceUsd)}` +
+      ` · FX reserve ${usd(st.fxReserveUsd)}${st.maintenanceTickets.length ? ` · maintenance tickets: months ${st.maintenanceTickets.join(", ")}` : ""}`,
+  );
+  const c = s.current;
+  if (c?.phase === "not-started") console.log(`  month 1 starts in ${c.startsInSec}s`);
+  else if (c) {
+    console.log(`  now: month ${c.k} (${c.phase}), ends in ${c.endsInSec}s${c.performance ? ` · ${perfText(c.performance)}` : ""}`);
+    if (c.projectedDue && c.projectedFx) console.log(`       due so far ${usd(c.projectedDue.dueUsd)} = ${local(c.projectedFx.dueLocal)} · ${c.projectedDue.rule}`);
+  }
+  if (s.history.length) console.log("  recent months:");
+  for (const m of s.history.slice(-6)) {
+    const flags = [m.flexSuspended ? "meter silent: flex off" : "", m.maintenanceTicket ? "MAINTENANCE TICKET" : "", m.fx.capped ? "FX capped" : ""].filter(Boolean);
+    console.log(`   ${String(m.k).padStart(3)}  due ${usd(m.due.dueUsd).padStart(9)} = ${local(m.fx.dueLocal).padStart(10)}  ${perfText(m.performance)}${flags.length ? `  [${flags.join(", ")}]` : ""}`);
+    console.log(`        ${m.due.rule}`);
+    if (m.ratchet) console.log(`        rate review: ${m.ratchet.summary}`);
+  }
+}
+
+function printPool(r: PoolReport) {
+  const y = r.yield;
+  const shown = y.label === "realised" && y.realised.value !== null ? y.realised.value : y.projected.projected;
+  console.log(`Pool: ${r.loans.active} active loans (${r.loans.complete} complete) · ${r.sitesOnline} sites online · ${r.historyEpochs} months of history`);
+  console.log(`  senior yield ${(shown * 100).toFixed(2)}% (${y.label})${y.label === "realised" ? ` · projected ${(y.projected.projected * 100).toFixed(2)}%` : ""}`);
+  for (const a of y.projected.assumptions) console.log(`    · ${a}`);
+  console.log(
+    `  outstanding ${usd(r.principalOutstandingUsd)} · weather balance ${usd(r.weatherBalanceUsd)} (${r.weatherDragMonths} months of instalments)` +
+      ` · FX reserve ${usd(r.fxReserveUsd)} · maintenance tickets ${r.maintenanceTickets}`,
+  );
 }
