@@ -19,6 +19,8 @@ export class SunshineApiError extends Error {
 export interface MySystem {
   site: { siteId: string; customer: { name: string }; city: string; kwp: number; batteryKwh: number; economics: { currencySymbol: string; paymentLocal: number } };
   online: boolean;
+  /** "missing": no solar panel on the meter, so solar isn't being measured. */
+  panel?: "connected" | "missing" | null;
   last?: { pW: number; cW: number; gW: number; bW?: number; soc?: number; receivedAt: number };
   appliances: Array<{ index: number; name: string; label: string; watts: number; on: boolean | null }>;
   today: { whProduced: number; whFromSolar: number; savedLocal: number };

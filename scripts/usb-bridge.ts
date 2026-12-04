@@ -11,6 +11,7 @@ import { execFileSync } from "node:child_process";
 import { closeSync, createReadStream, openSync, readdirSync, writeSync } from "node:fs";
 import { platform } from "node:os";
 import { parseArgs } from "node:util";
+import { hasNoPanel } from "@sunshine/shared";
 import { ackLine, commandLines, parseDeviceLine, siteLine, telemetryBody, type BridgeSite } from "./usb-protocol.js";
 
 // `pnpm usb-bridge -- --site x` forwards the "--" literally; drop it so the options still parse.
@@ -62,6 +63,7 @@ console.log("waiting for the device… (Ctrl+C to quit)");
 
 const stats = { sent: 0, failed: 0, device: "" };
 let sentSite = false;
+let panelMissing = false;
 
 async function forward(reading: Record<string, unknown>): Promise<void> {
   let status = 0;
@@ -89,9 +91,18 @@ async function forward(reading: Record<string, unknown>): Promise<void> {
   status === 200 ? stats.sent++ : stats.failed++;
   send(ackLine(status));
   const soc = typeof reading.soc === "number" ? `  batt ${reading.soc}%` : "";
+  const noPanel = hasNoPanel(Number(reading.flags));
+  if (noPanel !== panelMissing) {
+    panelMissing = noPanel;
+    console.log(
+      noPanel
+        ? "\n⚠ No solar panel connected: plug the DLight into Port A on the CoreS3. Solar reads 0 until then."
+        : "\n✓ Solar panel connected",
+    );
+  }
   process.stdout.write(
-    `\r${stats.device} PV ${String(reading.pW).padStart(5)} W  load ${String(reading.cW).padStart(5)} W  ` +
-      `grid ${String(reading.gW).padStart(6)} W${soc}  lux ${reading.lux}  sent ${stats.sent} failed ${stats.failed}   `,
+    `\r${stats.device} PV ${noPanel ? "  ---" : String(reading.pW).padStart(5)} W  load ${String(reading.cW).padStart(5)} W  ` +
+      `grid ${String(reading.gW).padStart(6)} W${soc}  ${noPanel ? "NO PANEL" : `lux ${reading.lux}`}  sent ${stats.sent} failed ${stats.failed}   `,
   );
 }
 

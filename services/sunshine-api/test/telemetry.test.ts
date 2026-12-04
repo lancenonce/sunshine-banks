@@ -196,3 +196,24 @@ describe("dashboard", () => {
     expect((await app.inject({ method: "GET", url: "/dashboard/package.json" })).statusCode).toBe(404);
   });
 });
+
+describe("no solar panel on the meter", () => {
+  it("live says panel missing; that time isn't counted as solar data for the month", async () => {
+    const { app, tick } = await makeApp();
+    for (let i = 0; i < 4; i++) {
+      await app.inject({ method: "POST", url: "/telemetry", payload: reading({ pW: 0, gW: 700, flags: 1 }) });
+      tick(10);
+    }
+    let live = (await app.inject({ method: "GET", url: "/sites/lagos-001/live" })).json();
+    expect(live.panel).toBe("missing");
+    expect(live.month.sunIndex).toBeNull(); // not "zero sun": no measurement at all
+    expect(live.month.coverage).toBe(0);
+
+    await app.inject({ method: "POST", url: "/telemetry", payload: reading() });
+    tick(10);
+    await app.inject({ method: "POST", url: "/telemetry", payload: reading() });
+    live = (await app.inject({ method: "GET", url: "/sites/lagos-001/live" })).json();
+    expect(live.panel).toBe("connected");
+    expect(live.month.sunIndex).toBeGreaterThan(0);
+  });
+});

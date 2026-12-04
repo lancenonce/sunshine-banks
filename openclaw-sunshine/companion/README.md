@@ -64,4 +64,4 @@ the bridge.
 | Screen: `no bridge` or `api?` | The bridge isn't running, or the API is down. Check the bridge output. |
 | Bridge: `No CoreS3 found on USB` | Replug the cable. Some USB-C cables are power-only. |
 | Bridge: `Couldn't configure /dev/cu…` | `pio device monitor` is holding the port. Close it. |
-| Screen: `DLight not found on Port A` | Reseat the cable in Port A (not B or C). |
+| Screen: `Connect a solar panel` (dashboard: `No panel`) | The DLight is the panel. Plug it into Port A (not B or C); it's picked up within 2 s, no reboot. Until then solar reads 0 and is flagged as not measured, never invented. |

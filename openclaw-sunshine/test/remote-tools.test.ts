@@ -118,3 +118,12 @@ describe("tool behaviour", () => {
     expect(text).toContain("Last month: saved ₦182,000 vs ₦156,201 payment (covered).");
   });
 });
+
+describe("no panel connected", () => {
+  it("says solar isn't measured instead of reporting 0 W", () => {
+    const text = systemText({ ...system, panel: "missing", last: { ...system.last!, pW: 0 } });
+    expect(text).toContain("solar not measured (no panel connected)");
+    expect(text).toMatch(/solar panel isn't connected/);
+    expect(text).not.toMatch(/solar 0 W/);
+  });
+});

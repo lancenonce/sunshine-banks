@@ -5,6 +5,13 @@
 #define DLIGHT_SDA 2
 #define DLIGHT_SCL 1
 #define DLIGHT_ADDR 0x23
+#define DLIGHT_ADDR_ALT 0x5C  // BH1750 with its ADDR pin high
+#define DLIGHT_I2C_HZ 100000
+// The DLight stands in for the solar panel. Without it there is no solar reading: the device
+// says "Connect a solar panel", reports 0 W and sets this telemetry flag (never invented values).
+#define FLAG_NO_PANEL 1
+// How often to look for a DLight that was plugged in (or pulled out) while running.
+#define PANEL_PROBE_MS 2000
 
 // Lux that counts as full sun until "Calibrate sun" stores a venue value (spec §11.4).
 #define LUX_FULL_DEFAULT 20000.0f

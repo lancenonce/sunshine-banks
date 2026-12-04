@@ -52,7 +52,12 @@ function renderTiles(c) {
   status.dataset.online = String(online);
   status.querySelector(".status-icon").textContent = online ? "●" : "○";
   status.querySelector(".status-label").textContent = online ? "Online" : last ? `Offline since ${fmtTime(last.receivedAt)}` : "No data yet";
-  q("pv").textContent = last ? fmtW(last.pW) : "–";
+  // No panel on the meter: say so instead of showing 0 W as if it were night.
+  const noPanel = live?.panel === "missing";
+  q("pv").textContent = noPanel ? "No panel" : last ? fmtW(last.pW) : "–";
+  q("pv").classList.toggle("warn", noPanel);
+  q("pv-sub").textContent = noPanel ? "Connect a solar panel" : "";
+  q("pv-sub").classList.toggle("warn", noPanel);
   q("load").textContent = last ? fmtW(last.cW) : "–";
 
   q("battery-tile").hidden = !(site.batteryKwh > 0);

@@ -1,7 +1,7 @@
 import { Type } from "typebox";
 import type { MyAgreement, MySystem, SunshineClient } from "../client.js";
 import { failure, type ToolResult } from "./result.js";
-import { apiFailure, NO_SENDER, requesterFrom, type RequesterContext } from "./remote.js";
+import { apiFailure, NO_PANEL_LINE, NO_SENDER, requesterFrom, type RequesterContext } from "./remote.js";
 
 /**
  * Borrower read tools (spec §7B.4): the loan and the system's performance. Like the remote
@@ -50,6 +50,7 @@ export function agreementText(a: MyAgreement): string {
 export function siteLiveText(s: MySystem): string {
   const p = s.performance;
   const lines = [`${s.site.customer.name}'s system: ${s.online ? "online" : "OFFLINE"}.`];
+  if (s.panel === "missing") lines.push(NO_PANEL_LINE);
   if (p) {
     lines.push(`Weather this month: ${p.W.toFixed(2)}× a typical month (${p.wSource}).`);
     lines.push(

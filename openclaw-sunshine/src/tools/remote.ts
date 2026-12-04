@@ -22,6 +22,10 @@ export function requesterFrom(ctx: RequesterContext): string | undefined {
   return `${channel}:${sender}`;
 }
 
+/** Said whenever the meter reports no panel: never present that as "0 W of sun". */
+export const NO_PANEL_LINE =
+  "The solar panel isn't connected to the meter, so solar can't be measured right now. Ask the user to check the panel connection (in the demo: plug the light sensor into Port A on the device).";
+
 export const NO_SENDER =
   "this chat has no verified sender, so personal system controls are unavailable here. Ask the user to message the bot directly in Telegram.";
 
@@ -50,13 +54,14 @@ export function systemText(s: MySystem): string {
   if (s.last) {
     const when = new Date(s.last.receivedAt * 1000).toISOString().slice(11, 16);
     if (!s.online) lines.push(`Last reading at ${when} UTC; the meter isn't reporting right now.`);
-    const parts = [`solar ${watts(s.last.pW)}`, `home using ${watts(s.last.cW)}`];
+    const parts = [s.panel === "missing" ? "solar not measured (no panel connected)" : `solar ${watts(s.last.pW)}`, `home using ${watts(s.last.cW)}`];
     if (s.last.soc != null) {
       const b = s.last.bW ?? 0;
       parts.push(`battery ${Math.round(s.last.soc)}%${b > 5 ? ` (charging ${watts(b)})` : b < -5 ? ` (powering the home ${watts(b)})` : ""}`);
     }
     parts.push(s.last.gW > 5 ? `grid importing ${watts(s.last.gW)}` : s.last.gW < -5 ? `exporting ${watts(s.last.gW)}` : "grid not used");
     lines.push(`Now: ${parts.join(", ")}.`);
+    if (s.panel === "missing") lines.push(NO_PANEL_LINE);
   } else {
     lines.push("No readings from the meter yet.");
   }

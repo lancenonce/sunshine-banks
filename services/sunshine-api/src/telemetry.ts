@@ -1,4 +1,4 @@
-import { controllableAppliances, type ControllableAppliance, type MarketsFile, type Telemetry } from "@sunshine/shared";
+import { controllableAppliances, hasNoPanel, type ControllableAppliance, type MarketsFile, type Telemetry } from "@sunshine/shared";
 import type { Db } from "./db.js";
 import { publicSite, type PublicSite, type SiteInfo, type SiteStore } from "./sites.js";
 
@@ -57,6 +57,8 @@ export interface SiteLive {
   site: PublicSite;
   appliances: ApplianceState[];
   online: boolean;
+  /** Whether the meter's solar panel (DLight) is connected, from the last reading; null before any. */
+  panel: "connected" | "missing" | null;
   last?: Reading;
   today: DayTotals & {
     selfConsumption: number | null;
@@ -241,9 +243,13 @@ export class TelemetryStore {
         totals.whImported += imp;
         totals.whExported += exp;
         totals.whSelfConsumed += Math.max(0, pv - exp);
-        acc.pvWs += pv * 3600;
-        acc.coveredSec += dt;
-        acc.selfWh += Math.max(0, pv - exp);
+        // Without a panel nothing measures the sun: that time isn't solar data, so it can't
+        // score as poor performance (or raise a maintenance ticket). It counts as meter gap.
+        if (!hasNoPanel(prev.flags) && !hasNoPanel(reading.flags)) {
+          acc.pvWs += pv * 3600;
+          acc.coveredSec += dt;
+          acc.selfWh += Math.max(0, pv - exp);
+        }
       }
     }
     totals.readings += 1;
@@ -290,6 +296,7 @@ export class TelemetryStore {
         on: last?.apps && a.index < last.apps.length ? last.apps[a.index] === 1 : null,
       })),
       online: !!last && this.now() - last.receivedAt <= ONLINE_WINDOW_SEC,
+      panel: last ? (hasNoPanel(last.flags) ? "missing" : "connected") : null,
       last,
       today: {
         ...totals,

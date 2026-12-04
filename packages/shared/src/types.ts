@@ -173,6 +173,14 @@ export interface Telemetry {
   v?: number;
   lux?: number;
   inv?: { pW?: number; soc?: number };
+  /** Bit field, see TELEMETRY_FLAGS. */
   flags: number;
   siteId?: string;
 }
+
+export const TELEMETRY_FLAGS = {
+  /** No solar panel (the DLight on the CoreS3) is connected: pW is 0 because nothing is measured. */
+  NO_PANEL: 1,
+} as const;
+
+export const hasNoPanel = (flags: number | undefined): boolean => ((flags ?? 0) & TELEMETRY_FLAGS.NO_PANEL) !== 0;

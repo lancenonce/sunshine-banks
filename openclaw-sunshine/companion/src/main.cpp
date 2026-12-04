@@ -13,10 +13,8 @@
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
-#include <BH1750.h>
 #include <M5Unified.h>
 #include <Preferences.h>
-#include <Wire.h>
 
 #include "config.h"
 #include "sim_model.h"
@@ -43,8 +41,9 @@ struct Site {
 };
 
 static Site site;
-static BH1750 dlight(DLIGHT_ADDR);
 static bool dlightOk = false;
+static uint8_t dlightAddr = 0;      // I2C address the DLight answered on (0 = none)
+static char portAScan[48] = "not scanned";
 static Preferences prefs;
 static M5Canvas canvas(&M5.Display);
 
@@ -148,12 +147,115 @@ static void readBridge() {
 
 // ---------- sensing + telemetry ----------
 
+// The DLight (BH1750) is driven directly on M5Unified's Port A bus (M5.Ex_I2C), which uses the
+// right pins for whichever CoreS3 variant M5Unified detects. Two bytes per read, no library.
+
+static bool bhCommand(uint8_t addr, uint8_t cmd) {
+  bool ok = M5.Ex_I2C.start(addr, false, DLIGHT_I2C_HZ) && M5.Ex_I2C.write(cmd);
+  M5.Ex_I2C.stop();
+  return ok;
+}
+
+static bool bhRead(uint8_t addr, float& out) {
+  uint8_t b[2];
+  bool ok = M5.Ex_I2C.start(addr, true, DLIGHT_I2C_HZ) && M5.Ex_I2C.read(b, 2, true);
+  M5.Ex_I2C.stop();
+  if (ok) out = ((b[0] << 8) | b[1]) / 1.2f;  // BH1750 high-res mode: counts / 1.2 = lux
+  return ok;
+}
+
+/** Find a DLight at either address on the current pins and start continuous high-res mode. */
+static bool findDlightHere() {
+  for (uint8_t addr : {DLIGHT_ADDR, DLIGHT_ADDR_ALT}) {
+    if (M5.Ex_I2C.scanID(addr, DLIGHT_I2C_HZ) && bhCommand(addr, 0x01 /* power on */) && bhCommand(addr, 0x10 /* continuous H-res */)) {
+      dlightAddr = addr;
+      return true;
+    }
+  }
+  dlightAddr = 0;
+  return false;
+}
+
+// Where a Grove cable can be: Port A (red, I2C, the right one), then B (black) and C (blue) in
+// both wire orientations, so a DLight in the wrong socket still works and says where it is.
+struct GrovePins {
+  char port;
+  int8_t sda, scl;
+};
+static const GrovePins GROVE[] = {{'A', DLIGHT_SDA, DLIGHT_SCL}, {'B', 9, 8}, {'B', 8, 9}, {'C', 18, 17}, {'C', 17, 18}};
+static char panelPort = '-';
+static int8_t portASda = DLIGHT_SDA, portAScl = DLIGHT_SCL;  // the board's own Port A pins
+
+static void usePins(int8_t sda, int8_t scl) {
+  if (M5.Ex_I2C.getSDA() == sda && M5.Ex_I2C.getSCL() == scl && M5.Ex_I2C.isEnabled()) return;
+  M5.Ex_I2C.release();
+  M5.Ex_I2C.begin(I2C_NUM_0, sda, scl);
+}
+
+/** Look for the DLight on every Grove port; leaves the bus on the port where it was found. */
+static bool findDlight() {
+  for (const GrovePins& g : GROVE) {
+    int8_t sda = g.port == 'A' ? portASda : g.sda, scl = g.port == 'A' ? portAScl : g.scl;
+    usePins(sda, scl);
+    if (findDlightHere()) {
+      panelPort = g.port;
+      return true;
+    }
+  }
+  usePins(portASda, portAScl);
+  panelPort = '-';
+  return false;
+}
+
+/** What's on Port A, for the log and the screen: helps tell a wiring problem from a dead unit. */
+static void scanPortA() {
+  usePins(portASda, portAScl);
+  bool found[128] = {};
+  M5.Ex_I2C.scanID(found, DLIGHT_I2C_HZ);
+  int n = 0;
+  portAScan[0] = 0;
+  for (int a = 8; a < 120; a++) {
+    if (!found[a]) continue;
+    size_t len = strlen(portAScan);
+    snprintf(portAScan + len, sizeof(portAScan) - len, "%s0x%02X", n++ ? " " : "", a);
+  }
+  if (!n) snprintf(portAScan, sizeof(portAScan), "nothing");
+  Serial.printf("[sunshine] No DLight on ports A/B/C. Port A (SDA G%d, SCL G%d, 5V out %s) sees: %s\n", portASda, portAScl,
+                M5.Power.getExtOutput() ? "on" : "OFF", portAScan);
+}
+
+static uint32_t lastProbe = 0, lastScanLog = 0;
+
+/** Keep dlightOk honest: notice the panel being unplugged or plugged in while running. */
+static void checkPanel(uint32_t now) {
+  if (dlightOk) {
+    if (!M5.Ex_I2C.scanID(dlightAddr, DLIGHT_I2C_HZ)) {
+      dlightOk = false;
+      Serial.println("[sunshine] DLight disconnected");
+      showToast("Solar panel disconnected");
+    }
+  } else if (now - lastProbe >= PANEL_PROBE_MS) {
+    lastProbe = now;
+    if (findDlight()) {
+      dlightOk = true;
+      Serial.printf("[sunshine] DLight connected at 0x%02X on Port %c\n", dlightAddr, panelPort);
+      showToast(panelPort == 'A' ? "Solar panel connected" : panelPort == 'B' ? "Solar panel connected (Port B)" : "Solar panel connected (Port C)");
+    } else if (now - lastScanLog >= 10000) {
+      lastScanLog = now;
+      scanPortA();  // still missing: say what is (or isn't) on the port
+    }
+  }
+}
+
 static void sense(float dtSec) {
   if (dlightOk) {
-    float v = dlight.readLightLevel();
-    if (v >= 0) lux = v;
+    float v;
+    if (bhRead(dlightAddr, v)) lux = v;
+    else dlightOk = false;  // read error: treat as unplugged until the probe finds it again
   }
-  pvW = pvWatts(site.kwp, irradianceFromLux(lux, luxFull));
+  // No panel, no solar: never carry an old reading forward or make one up.
+  if (!dlightOk) lux = 0;
+  pvW = dlightOk ? pvWatts(site.kwp, irradianceFromLux(lux, luxFull)) : 0;
   loadW = 0;
   for (int i = 0; i < site.applianceCount; i++)
     if (site.appliances[i].on) loadW += site.appliances[i].watts;
@@ -165,8 +267,8 @@ static void sense(float dtSec) {
 
 static void sendTelemetry() {
   char body[320];
-  int n = snprintf(body, sizeof(body), "{\"d\":\"%s\",\"pW\":%d,\"cW\":%d,\"gW\":%d,\"lux\":%d,\"flags\":0", deviceId,
-                   (int)lroundf(pvW), (int)lroundf(loadW), (int)lroundf(gridW), (int)lroundf(lux));
+  int n = snprintf(body, sizeof(body), "{\"d\":\"%s\",\"pW\":%d,\"cW\":%d,\"gW\":%d,\"lux\":%d,\"flags\":%d", deviceId,
+                   (int)lroundf(pvW), (int)lroundf(loadW), (int)lroundf(gridW), (int)lroundf(lux), dlightOk ? 0 : FLAG_NO_PANEL);
   if (site.batteryKwh > 0) {
     float soc = socWh / (site.batteryKwh * 1000.0f) * 100.0f;
     n += snprintf(body + n, sizeof(body) - n, ",\"bW\":%d,\"soc\":%.1f", (int)lroundf(battW), soc);
@@ -186,13 +288,13 @@ static bool linkLive() { return lastHttp == 200 && millis() - lastAckAt < 3 * TE
 // ---------- calibrate sun (spec §11.4) ----------
 
 static void calibrateSun() {
-  if (!dlightOk) return showToast("No DLight on Port A");
+  if (!dlightOk) return showToast("Connect a solar panel first");
   // Average a short burst so one flicker doesn't set full sun.
   float sum = 0;
   int got = 0;
   for (int i = 0; i < 8; i++) {
-    float v = dlight.readLightLevel();
-    if (v > 0) sum += v, got++;
+    float v;
+    if (bhRead(dlightAddr, v) && v > 0) sum += v, got++;
     delay(130);
   }
   if (got == 0 || sum / got < 50) return showToast("Too dark to calibrate");
@@ -316,13 +418,16 @@ static void draw() {
     canvas.setFont(&fonts::Font0);
     canvas.setTextColor(C_MUTED);
     canvas.drawString("laptop: pnpm usb-bridge -- --site <id>", 160, 124);
-    if (!dlightOk) canvas.drawString("DLight not found on Port A", 160, 140);
+    if (!dlightOk) {
+      canvas.setTextColor(C_BAD);
+      canvas.drawString("No solar panel: plug the DLight into Port A", 160, 140);
+    }
     present();
     return;
   }
 
-  // Sun: radius and colour follow simulated irradiance.
-  float g = irradianceFromLux(lux, luxFull) / 1000.0f;
+  // Sun: radius and colour follow simulated irradiance (a grey dot when there's no panel).
+  float g = dlightOk ? irradianceFromLux(lux, luxFull) / 1000.0f : 0;
   int r = 6 + (int)(14 * g);
   uint16_t sun = M5.Display.color565(80 + (int)(175 * g), 80 + (int)(130 * g), 80 - (int)(60 * g));
   canvas.fillCircle(30, 61, r, sun);
@@ -337,13 +442,25 @@ static void draw() {
   canvas.setFont(&fonts::Font0);
   canvas.setTextColor(C_MUTED);
   canvas.drawString("SOLAR NOW", 62, 41);
-  canvas.setTextColor(C_SOLAR);
-  fmtPower(buf, sizeof(buf), pvW);
-  drawFit(buf, 62, 52, 130, &fonts::FreeSansBold12pt7b, &fonts::FreeSansBold9pt7b);
+  if (dlightOk) {
+    canvas.setTextColor(C_SOLAR);
+    fmtPower(buf, sizeof(buf), pvW);
+    drawFit(buf, 62, 52, 130, &fonts::FreeSansBold12pt7b, &fonts::FreeSansBold9pt7b);
+  } else {
+    // No made-up numbers: say what's missing and how to fix it.
+    canvas.setTextColor(C_BAD);
+    drawFit("Connect a solar panel", 62, 52, 180, &fonts::FreeSansBold9pt7b, &fonts::Font2);
+    canvas.setFont(&fonts::Font0);
+    canvas.setTextColor(C_MUTED);
+    // What the port actually sees: "nothing" = cable/port/power; an address = wrong unit.
+    snprintf(buf, sizeof(buf), "Checked ports A, B, C. Port A sees: %s", portAScan);
+    drawFit(buf, 62, 72, 252, &fonts::Font0, &fonts::Font0);
+  }
   canvas.setFont(&fonts::Font0);
   canvas.setTextColor(C_MUTED);
   canvas.setTextDatum(top_right);
-  snprintf(buf, sizeof(buf), "lux %d / %d", (int)lux, (int)luxFull);
+  if (dlightOk) snprintf(buf, sizeof(buf), "lux %d / %d", (int)lux, (int)luxFull);
+  else snprintf(buf, sizeof(buf), "no panel");
   canvas.drawString(buf, 314, 44);
   snprintf(buf, sizeof(buf), "sent %lu", (unsigned long)sent);
   canvas.drawString(buf, 314, 58);
@@ -415,8 +532,17 @@ void setup() {
   prefs.begin("sunshine", false);
   luxFull = prefs.getFloat("luxFull", LUX_FULL_DEFAULT);
 
-  Wire.begin(DLIGHT_SDA, DLIGHT_SCL, 400000);
-  dlightOk = dlight.begin(BH1750::CONTINUOUS_HIGH_RES_MODE, DLIGHT_ADDR, &Wire);
+  // Port A: make sure its 5 V is on (it powers the DLight), then open M5Unified's bus on the
+  // board's own Port A pins. Fall back to the CoreS3 pins if the board didn't set any.
+  M5.Power.setExtOutput(true);
+  delay(50);  // let the DLight power up
+  if (M5.Ex_I2C.getSDA() >= 0 && M5.Ex_I2C.getSCL() >= 0) {
+    portASda = M5.Ex_I2C.getSDA();
+    portAScl = M5.Ex_I2C.getSCL();
+  }
+  usePins(portASda, portAScl);
+  dlightOk = findDlight();
+  scanPortA();
   Serial.printf("[sunshine] %s DLight %s, full sun %.0f lux, screen %dx%d\n", deviceId, dlightOk ? "ok" : "MISSING",
                 luxFull, (int)M5.Display.width(), (int)M5.Display.height());
 
@@ -428,6 +554,7 @@ void loop() {
   uint32_t now = millis();
 
   readBridge();
+  checkPanel(now);
   // Say hello until the bridge sends the site down.
   if (!site.loaded && now - lastHello >= HELLO_INTERVAL_MS) {
     lastHello = now;
