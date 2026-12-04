@@ -1,7 +1,7 @@
 {
   "name": "@sereel/openclaw-sunshine",
   "version": "0.1.0",
-  "description": "Sunshine: weather-flexed solar financing tools for OpenClaw agents.",
+  "description": "Sunshine: weather-attested solar financing tools for OpenClaw agents.",
   "type": "module",
   "files": [
     "dist",

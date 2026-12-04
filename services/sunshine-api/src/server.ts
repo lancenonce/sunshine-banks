@@ -1,23 +1,29 @@
 import { join } from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
+import websocket from "@fastify/websocket";
 import { loadMarkets, type Market, type MarketsFile } from "@sunshine/shared";
 import { FORMULA_VERSION } from "@sunshine/pricing";
 import { ClimatologyService, type Fetcher } from "./climatology.js";
 import type { ApiEnv } from "./env.js";
 import { QuoteStore } from "./quotes.js";
 import { registerQuoteRoutes } from "./routes-quote.js";
+import { registerTelemetryRoutes } from "./routes-telemetry.js";
+import { TelemetryStore } from "./telemetry.js";
 
 export interface BuildOptions {
   env: ApiEnv;
   file?: MarketsFile;
   fetcher?: Fetcher;
   logger?: boolean;
+  /** Clock override for tests, unix seconds. */
+  now?: () => number;
 }
 
 export interface AppState {
   file: MarketsFile;
   quotes: QuoteStore;
   climatology: ClimatologyService;
+  telemetry: TelemetryStore;
   /** Live FX overrides set by /demo/fx (step 3.8). */
   fx: Partial<Record<Market, number>>;
 }
@@ -34,12 +40,17 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
       fetcher: opts.fetcher,
       log: (m) => app.log.warn(m),
     }),
+    telemetry: new TelemetryStore(file, opts.now),
     fx: {},
   };
 
-  // Bearer auth for everything except health.
+  await app.register(websocket);
+
+  // Bearer auth for everything except health and the unsigned, display-only device/dashboard feeds.
+  const PUBLIC = new Set(["/health", "/telemetry", "/ws"]);
   app.addHook("onRequest", async (req, reply) => {
-    if (!opts.env.apiToken || req.url === "/health") return;
+    const path = req.url.split("?")[0] ?? req.url;
+    if (!opts.env.apiToken || PUBLIC.has(path) || req.method === "GET" && path.startsWith("/sites")) return;
     if (req.headers.authorization !== `Bearer ${opts.env.apiToken}`) {
       return reply.code(401).send({ error: "unauthorised" });
     }
@@ -66,6 +77,7 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
   }));
 
   registerQuoteRoutes(app, { file, climatology: state.climatology, quotes: state.quotes, fxLocalPerUsd: (m) => state.fx[m] });
+  registerTelemetryRoutes(app, state.telemetry);
 
   return { app, state };
 }

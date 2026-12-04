@@ -48,6 +48,8 @@ export interface MarketConfig {
   affordabilityAlpha: number;
   gridTariffLocalPerKwh: number;
   generator: GeneratorConfig | null;
+  /** Local time offset, used for "today" energy totals. */
+  utcOffsetHours: number;
   demoPersona: string;
   demoSite: { siteId: string; city: string; kwpVirtual: number };
 }

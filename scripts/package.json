@@ -1,0 +1,13 @@
+{
+  "name": "@sunshine/scripts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sim": "tsx device-sim.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@sunshine/shared": "workspace:*"
+  }
+}

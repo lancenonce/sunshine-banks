@@ -1,0 +1,62 @@
+import type { FastifyInstance } from "fastify";
+import type { Telemetry } from "@sunshine/shared";
+import type { TelemetryStore } from "./telemetry.js";
+
+const watts = { type: "number", minimum: -1_000_000, maximum: 1_000_000 } as const;
+
+export const telemetryBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["d", "t", "pW", "cW", "gW", "flags", "siteId"],
+  properties: {
+    d: { type: "string", minLength: 1, maxLength: 64 },
+    siteId: { type: "string", minLength: 1, maxLength: 64 },
+    t: { type: "integer", minimum: 0 },
+    pW: watts,
+    cW: watts,
+    gW: watts,
+    v: { type: "number" },
+    lux: { type: "number", minimum: 0 },
+    flags: { type: "integer", minimum: 0, maximum: 65535 },
+    inv: {
+      type: "object",
+      additionalProperties: false,
+      properties: { pW: { type: "number" }, soc: { type: "number", minimum: 0, maximum: 100 } },
+    },
+  },
+} as const;
+
+/**
+ * Live telemetry (spec §8.1 POST /telemetry, §10.2). Unsigned and display-only:
+ * payments follow the satellite index, and signed statements arrive in step 3.9.
+ */
+export function registerTelemetryRoutes(app: FastifyInstance, store: TelemetryStore) {
+  app.post<{ Body: Telemetry & { siteId: string } }>("/telemetry", { schema: { body: telemetryBodySchema } }, async (req, reply) => {
+    if (!store.getSite(req.body.siteId)) return reply.code(404).send({ error: `unknown site ${req.body.siteId}` });
+    const live = store.ingest(req.body);
+    return { ok: true, today: live.today };
+  });
+
+  app.get("/sites", async () => ({ sites: store.listSites().map((s) => ({ ...s, online: store.live(s.siteId)?.online ?? false })) }));
+
+  app.get<{ Params: { id: string } }>("/sites/:id/live", async (req, reply) => {
+    const live = store.live(req.params.id);
+    if (!live) return reply.code(404).send({ error: "site not found" });
+    return live;
+  });
+
+  app.get<{ Params: { id: string } }>("/sites/:id/recent", async (req, reply) => {
+    if (!store.getSite(req.params.id)) return reply.code(404).send({ error: "site not found" });
+    return { readings: store.recentReadings(req.params.id) };
+  });
+
+  // Dashboard feed: a snapshot on connect, then one message per reading.
+  app.get("/ws", { websocket: true }, (socket) => {
+    const send = (msg: unknown) => {
+      if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(msg));
+    };
+    send({ type: "snapshot", sites: store.listSites().map((s) => store.live(s.siteId)) });
+    const off = store.onReading((live, reading) => send({ type: "telemetry", siteId: live.site.siteId, reading, live }));
+    socket.on("close", off);
+  });
+}
