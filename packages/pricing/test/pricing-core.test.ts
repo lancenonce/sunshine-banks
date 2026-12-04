@@ -111,9 +111,9 @@ describe("§4.4 expected loss and APR", () => {
 
   it("APR = 10% + 2% + 0.44% + EL + FX premium", () => {
     const ng = aprBuildUp(NG, g, expectedLoss(flatClimatology(NG), g));
-    expect(ng.apr).toBeCloseTo(0.10 + 0.02 + 0.0044 + 0.04 + 0.05); // 22.44%, spec rounds to 22%
+    expect(ng.apr).toBeCloseTo(0.2144); // 10 + 2 + 0.44 + 4 + 5 = 21.44%; spec uses 22%
     const rw = aprBuildUp(RW, g, expectedLoss(flatClimatology(RW), g));
-    expect(rw.apr).toBeCloseTo(0.10 + 0.02 + 0.0044 + 0.04 + 0.02); // 18.44%, spec rounds to 18%
+    expect(rw.apr).toBeCloseTo(0.1844); // 10 + 2 + 0.44 + 4 + 2 = 18.44%; spec uses 18%
   });
 });
 
