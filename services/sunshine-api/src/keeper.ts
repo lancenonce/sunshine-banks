@@ -140,7 +140,8 @@ export class Keeper {
       messages.push(`✅ Deposit received for agreement #${rec.loanId}. Your solar loan is active; the first monthly payment is due after month 1 (starts in ${start}s in this demo). Pay to the same address: ${rec.payBox}`);
     } else if (rec.lastPaidTotal !== undefined && BigInt(paid) > BigInt(rec.lastPaidTotal)) {
       const got = fromUsd6(BigInt(paid) - BigInt(rec.lastPaidTotal));
-      messages.push(`✅ Payment of ${money(got)} received for agreement #${rec.loanId}. Still owed: ${money(fromUsd6(loan.outstanding))}.`);
+      const ahead = loan.credit > 0n ? ` ${money(fromUsd6(loan.credit))} of it is paid ahead and covers the next months automatically as they're billed.` : "";
+      messages.push(`✅ Payment of ${money(got)} received for agreement #${rec.loanId}. Principal still owed: ${money(fromUsd6(loan.outstanding))}.${ahead}`);
     }
     if (before !== undefined && before !== loan.status) {
       if (loan.status === DELINQUENT) messages.push(`Your payment for agreement #${rec.loanId} is overdue: ${money(fromUsd6(loan.arrears))}. Pay to ${rec.payBox} when you can, or reply here if you need help.`);

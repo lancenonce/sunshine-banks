@@ -221,7 +221,7 @@ describe.skipIf(!hasFoundry)("on-chain agreements and pool admission (step 3.6)"
 
     await payFromBorrower(rec.payBox, t.installmentUsd6);
     const r3 = await k.tick();
-    expect(r3.told[0]).toMatch(/^✅ Payment of \$[\d.,]+ received for agreement #\d+\. Still owed: \$/);
+    expect(r3.told[0]).toMatch(/^✅ Payment of \$[\d.,]+ received for agreement #\d+\. Principal still owed: \$/);
     loan = await chain.loan(rec.loanId);
     expect(loan.arrears).toBe(0n);
 
