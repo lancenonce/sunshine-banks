@@ -35,8 +35,8 @@ export function registerAgreementRoutes(app: FastifyInstance, book: AgreementBoo
 
   app.get("/pool/report", async () => book.poolReport());
 
-  // Write actions: contract fixed now, chain behind them later. The bot's optional write tools
-  // call these; until then they answer 501 with a sentence the bot relays.
+  // Write actions not built for the demo (agreements and pool admission live in routes-chain.ts).
+  // They answer 501 with a sentence the bot relays.
   const later = (what: string, step: string) => async (_req: unknown, reply: { code: (n: number) => { send: (b: unknown) => unknown } }) =>
     // `step` is for us (the build plan); customers only hear that it's coming.
     reply.code(501).send({ error: "not_available_yet", message: `${what} isn't available yet in this demo. Nothing was taken or changed.`, plannedStep: step });
@@ -46,19 +46,9 @@ export function registerAgreementRoutes(app: FastifyInstance, book: AgreementBoo
   });
 
   app.post(
-    "/agreements",
-    body(["quoteId", "borrowerAddress"], { quoteId: { type: "string", maxLength: 64 }, borrowerAddress: address }),
-    later("Signing a loan agreement", "3.6"),
-  );
-  app.post(
     "/agreements/:id/propose-approval",
     body(["reasoning"], { reasoning: { type: "string", minLength: 10, maxLength: 2000 } }),
-    later("Proposing an agreement for approval", "3.6"),
-  );
-  app.post(
-    "/pool/admit",
-    body(["address", "amountUsd"], { address, amountUsd: { type: "number", minimum: 100, maximum: 1_000_000 } }),
-    later("Investing in the pool", "3.6"),
+    later("Proposing an agreement for approval", "superseded: approvals come from accepting a quote"),
   );
   app.post(
     "/pool/withdraw-request",

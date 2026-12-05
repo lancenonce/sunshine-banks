@@ -10,6 +10,7 @@
     "usb-bridge": "tsx usb-bridge.ts"
   },
   "dependencies": {
-    "@sunshine/shared": "workspace:*"
+    "@sunshine/shared": "workspace:*",
+    "viem": "^2.58.8"
   }
 }

@@ -16,6 +16,9 @@
  *   pnpm customer demo fx NG -25                      # the naira loses 25% of its value
  *   pnpm customer demo reset                          # back to typical weather and market FX
  *   pnpm customer demo new-loan abuja-001             # a fresh loan for a site (60 s months finish loans fast)
+ *   pnpm customer chain                               # test chain: pool value, loans
+ *   pnpm customer pay 1 [amount] [--from 5]           # borrower wallet (Anvil #5) pays loan #1: the deposit, else one instalment
+ *   pnpm customer invest 10000                        # investor wallet (Anvil #3) deposits into the pool (after the bot's Allocate)
  *
  * Reads API_TOKEN and SUNSHINE_API_URL from the repo .env.
  */
@@ -38,6 +41,7 @@ const { values, positionals } = parseArgs({
     payment: { type: "string" },
     "cost-per-kwh": { type: "string" },
     month: { type: "boolean", default: false },
+    from: { type: "string", default: "5" },
     api: { type: "string", default: process.env.SUNSHINE_API_URL ?? "http://localhost:8787" },
   },
   allowPositionals: true,
@@ -206,8 +210,21 @@ switch (cmd) {
     }
     break;
   }
+  case "chain": {
+    await (await import("./chain-cli.js")).status();
+    break;
+  }
+  case "pay": {
+    const [, , amount] = positionals;
+    await (await import("./chain-cli.js")).pay(Number(need(arg, "loan number")), amount !== undefined ? Number(amount) : undefined, Number(values.from));
+    break;
+  }
+  case "invest": {
+    await (await import("./chain-cli.js")).invest(Number(need(arg, "amount in USD")));
+    break;
+  }
   default:
-    console.error("usage: pnpm customer add|accept|list|link-code|switch|agreement|pool|demo|remove …  (see scripts/customer.ts)");
+    console.error("usage: pnpm customer add|accept|list|link-code|switch|agreement|pool|demo|chain|pay|invest|remove …  (see scripts/customer.ts)");
     process.exit(1);
 }
 

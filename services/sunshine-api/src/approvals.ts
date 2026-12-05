@@ -160,7 +160,7 @@ export class ApprovalBook {
     if (channel !== "telegram" || !id) return;
     const text =
       a.status === "approved"
-        ? `✅ Good news: your Sunshine Banks quote ${a.quoteId} was approved.\n${a.summary}\nNext comes your agreement and deposit; we'll message you here.`
+        ? `✅ Good news: your Sunshine Banks quote ${a.quoteId} was approved.\n${a.summary}\nNext: reply here with your public wallet address (0x…) and the assistant will set up your agreement and deposit address. Never share a private key or seed phrase.`
         : `Your Sunshine Banks quote ${a.quoteId} wasn't approved this time. A team member will contact you about options.`;
     await this.d.notifier.send(id, text);
   }

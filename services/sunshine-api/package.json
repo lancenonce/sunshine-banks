@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "sunshine-api: pricing, agreements, telemetry and demo controls (spec \u00a78.1).",
+  "description": "sunshine-api: pricing, agreements, telemetry and demo controls (spec §8.1).",
   "main": "./dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -12,9 +12,10 @@
     "start": "node --env-file-if-exists=../../.env dist/main.js"
   },
   "dependencies": {
+    "@fastify/websocket": "^11.3.8",
     "@sunshine/pricing": "workspace:*",
     "@sunshine/shared": "workspace:*",
     "fastify": "^5.2.0",
-    "@fastify/websocket": "^11.3.8"
+    "viem": "^2.58.8"
   }
 }

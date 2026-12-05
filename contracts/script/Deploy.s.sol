@@ -124,7 +124,9 @@ contract Deploy is Script {
         vm.serializeString(root, "contracts", contracts);
         vm.serializeString(root, "accounts", accounts);
         string memory json = vm.serializeString(root, "keyIndex", keyIndex);
-        vm.writeJson(json, "deployments/anvil.json");
-        console2.log("wrote contracts/deployments/anvil.json");
+        // DEPLOYMENT_OUT lets the API tests deploy to their own Anvil without touching anvil.json.
+        string memory out = vm.envOr("DEPLOYMENT_OUT", string("deployments/anvil.json"));
+        vm.writeJson(json, out);
+        console2.log("wrote", out);
     }
 }

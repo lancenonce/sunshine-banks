@@ -83,6 +83,20 @@ CREATE TABLE IF NOT EXISTS agreement_epochs (
   body         TEXT    NOT NULL,
   PRIMARY KEY (agreement_id, k)
 );
+CREATE TABLE IF NOT EXISTS chain_loans (
+  quote_id    TEXT PRIMARY KEY,
+  requester   TEXT NOT NULL,
+  loan_id     INTEGER NOT NULL,
+  created_at  TEXT NOT NULL,
+  body        TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pool_admissions (
+  proposal_id INTEGER NOT NULL,
+  requester   TEXT NOT NULL,
+  address     TEXT NOT NULL,
+  created_at  TEXT NOT NULL,
+  body        TEXT NOT NULL
+);
 `;
 
 /** Opens (and migrates) the database. No path = in-memory, for tests. */

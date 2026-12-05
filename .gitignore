@@ -31,3 +31,6 @@ contracts/broadcast/
 
 # os
 .DS_Store
+
+# API tests deploy to their own Anvil
+contracts/deployments/test-*.json

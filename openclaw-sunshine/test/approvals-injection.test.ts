@@ -32,6 +32,7 @@ describe("prompt injection: what the model can't ask for, whatever it's told", (
     ...createWhyTools(none, ctx),
     ...createMemoryTools(none, ctx),
     ...createAcceptTools(none, ctx),
+    ...createWriteTools(none, ctx).filter((t) => t.name === "sunshine_create_agreement"),
   ];
 
   it("no borrower tool takes a rate, price, discount, decision or approval", () => {
@@ -43,7 +44,7 @@ describe("prompt injection: what the model can't ask for, whatever it's told", (
   });
 
   it("no tool at all takes whose data it is: identity comes only from the host", () => {
-    const all = [...borrower, createPoolTool(none), ...createWriteTools(none, ctx)];
+    const all = [...new Set([...borrower, createPoolTool(none), ...createWriteTools(none, ctx)])];
     for (const t of all) {
       const names = propertyNames(t.parameters);
       expect([...names].filter((n) => ["requester", "senderId", "chatId", "siteId", "customerId", "account", "memoryRef"].includes(n)), t.name).toEqual([]);

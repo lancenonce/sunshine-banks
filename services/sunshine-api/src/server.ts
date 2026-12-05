@@ -21,6 +21,8 @@ import { TelemetryStore } from "./telemetry.js";
 import { registerWorkCardRoutes, WorkCardStore } from "./workcards.js";
 import { MemoryStore, registerMemoryRoutes } from "./memory.js";
 import { registerDemoRoutes } from "./routes-demo.js";
+import { Chain } from "./chain.js";
+import { registerChainRoutes } from "./routes-chain.js";
 import { ApprovalBook, registerApprovalRoutes } from "./approvals.js";
 import { TelegramNotifier, type Notifier } from "./telegram.js";
 
@@ -35,6 +37,8 @@ export interface BuildOptions {
   epochSeconds?: number;
   /** Where approval messages go; defaults to Telegram with TG_BORROWER_TOKEN. */
   notifier?: Notifier;
+  /** Chain access: a Chain, null for none (tests), or omitted to load from env. */
+  chain?: Chain | null;
 }
 
 export interface AppState {
@@ -146,7 +150,14 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
   const cards = new WorkCardStore(db);
   registerWorkCardRoutes(app, cards);
   const notifier = opts.notifier ?? new TelegramNotifier(opts.env.telegramToken, (m) => app.log.warn(m));
-  registerApprovalRoutes(app, new ApprovalBook({ db, quotes: state.quotes, cards, notifier, adminChatId: opts.env.adminChatId }));
+  const approvals = new ApprovalBook({ db, quotes: state.quotes, cards, notifier, adminChatId: opts.env.adminChatId });
+  registerApprovalRoutes(app, approvals);
+  const chain =
+    opts.chain !== undefined
+      ? opts.chain ?? undefined
+      : Chain.fromEnv({ rpcUrl: opts.env.rpcUrl ?? "http://127.0.0.1:8545", deploymentFile: opts.env.deploymentFile, keys: opts.env.chainKeys });
+  if (chain) app.log.info(`chain: ${chain.d.contracts.policyGuard} on chain ${chain.d.chainId}`);
+  registerChainRoutes(app, { db, chain, quotes: state.quotes, cards, approvals, sites, notifier, adminChatId: opts.env.adminChatId });
   registerMemoryRoutes(app, new MemoryStore(db));
   registerDemoRoutes(app, { file, sites, telemetry, weather, agreements, fx, quotes: state.quotes });
   registerRemoteRoutes(app, {

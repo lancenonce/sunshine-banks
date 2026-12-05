@@ -26,7 +26,7 @@
         // safe but slow and adds an unexplained "exec" tool to a public bot.
         // Remote-control tools act only on the system linked to the verified Telegram sender.
         tools: {
-          allow: ["sunshine_quote", "sunshine_link_system", "sunshine_my_system", "sunshine_set_appliance", "sunshine_agreement_status", "sunshine_site_live", "sunshine_why", "sunshine_memory", "sunshine_accept_quote"],
+          allow: ["sunshine_quote", "sunshine_link_system", "sunshine_my_system", "sunshine_set_appliance", "sunshine_agreement_status", "sunshine_site_live", "sunshine_why", "sunshine_memory", "sunshine_accept_quote", "sunshine_create_agreement"],
           codeMode: false,
         },
       },

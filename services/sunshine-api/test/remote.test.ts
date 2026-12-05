@@ -259,20 +259,21 @@ describe("/me/agreement and the write stubs (step 2.4)", () => {
     expect(me.performance).toMatchObject({ W: 1 });
   });
 
-  it("write routes validate their bodies, then answer 501 with a sentence to relay", async () => {
+  it("write routes validate their bodies; those not built answer 501 with a sentence to relay", async () => {
     const { app } = await makeApp();
     const addr = "0x" + "ab".repeat(20);
     const post = (url: string, payload: unknown) => app.inject({ method: "POST", url, headers: as(ATON), payload: payload as object });
     for (const [url, body] of [
-      ["/agreements", { quoteId: "Q-1", borrowerAddress: addr }],
       ["/agreements/AG-abuja-001/propose-approval", { reasoning: "Deposit received, within caps." }],
-      ["/pool/admit", { address: addr, amountUsd: 10_000 }],
       ["/pool/withdraw-request", { address: addr, amountUsd: 500 }],
     ] as const) {
       const res = await post(url, body);
       expect(res.statusCode, url).toBe(501);
       expect(res.json().message, url).toMatch(/isn't available yet/);
     }
+    // On chain since 3.6 (test/chain.test.ts); without a chain they say so and change nothing.
+    expect((await post("/pool/admit", { address: addr, amountUsd: 10_000 })).json().error).toBe("chain_off");
+    expect((await post("/agreements", { quoteId: "Q-1", borrowerAddress: addr })).statusCode).toBe(404); // not this chat's quote
     expect((await post("/pool/admit", { address: "0x123", amountUsd: 10_000 })).statusCode).toBe(400);
     expect((await app.inject({ method: "POST", url: "/pool/admit", payload: { address: addr, amountUsd: 10_000 } })).statusCode).toBe(401);
   });

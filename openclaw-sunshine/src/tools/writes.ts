@@ -8,8 +8,9 @@ import { apiFailure, NO_SENDER, requesterFrom, type RequesterContext } from "./r
  * lists it in that agent's tools.allow, so a read-only agent can't move anything however it's
  * prompted. The requester comes from the host context, as for the remote tools.
  *
- * Stubs for now: the API answers 501 "not available yet" until the chain lands (step 3.6), and
- * the tools relay that plainly. Their parameter contracts are final.
+ * Since step 3.6 create_agreement and admit_investor go on chain (PolicyGuard caps and co-sign
+ * apply); propose_approval and request_withdrawal still answer 501 "not available yet", which the
+ * tools relay plainly.
  */
 export const WRITE_TOOL_NAMES = [
   "sunshine_create_agreement",
@@ -54,8 +55,8 @@ export function createWriteTools(client: SunshineClient, ctx: RequesterContext) 
       name: "sunshine_create_agreement",
       label: "Sign loan agreement",
       description:
-        "Create the loan agreement for a quote the user has accepted, with their public wallet address. Returns the deposit address and amount. " +
-        "Only after the user explicitly accepts the quote.",
+        "Put the loan agreement on chain for a quote the team has approved, with the borrower's public wallet address. Returns the deposit amount, the loan's payment address and a wallet link. " +
+        "Only after the approval message; the API refuses quotes that aren't approved.",
       parameters: CreateAgreementParams,
       async execute(_id: string, p: Static<typeof CreateAgreementParams>, signal?: AbortSignal): Promise<ToolResult> {
         if (!requester) return failure("sunshine_create_agreement", NO_SENDER);
