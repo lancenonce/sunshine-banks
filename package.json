@@ -13,7 +13,8 @@
     "typecheck": "pnpm -r typecheck",
     "customer": "pnpm --silent --filter @sunshine/scripts customer",
     "sim": "pnpm --silent --filter @sunshine/scripts sim",
-    "usb-bridge": "pnpm --silent --filter @sunshine/scripts usb-bridge"
+    "usb-bridge": "pnpm --silent --filter @sunshine/scripts usb-bridge",
+    "deploy:anvil": "pnpm --filter @sunshine/contracts deploy:anvil"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

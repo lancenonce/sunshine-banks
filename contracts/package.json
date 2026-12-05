@@ -5,7 +5,9 @@
   "description": "Sunshine Banks contracts (Foundry). OpenZeppelin comes from npm so pnpm pins it.",
   "scripts": {
     "build": "forge build",
-    "test:sol": "forge test"
+    "test:sol": "forge test",
+    "deploy:anvil": "forge script script/Deploy.s.sol --rpc-url ${RPC_URL:-http://127.0.0.1:8545} --broadcast && node scripts/export-abi.mjs",
+    "abi": "forge build && node scripts/export-abi.mjs"
   },
   "dependencies": {
     "@openzeppelin/contracts": "^5.6.1"
