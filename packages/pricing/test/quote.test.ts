@@ -120,8 +120,8 @@ describe("quote(): fallback ladder order (§4.5)", () => {
   it("says so honestly when nothing fits", () => {
     const q = stagesFor({ ...lagos, gridSpendLocalPerMonth: 1_000, generatorFuelLocalPerWeek: 0 });
     expect(q.status).toBe("unaffordable");
-    expect(q.summaryText).toMatch(/expect it to save you only about/);
-    expect(q.summaryText).toMatch(/don't want you paying more than you save/);
+    expect(q.summaryText).toMatch(/would cut your power bill by about ₦[\d,]+\/month/);
+    expect(q.summaryText).toMatch(/worse off than today/);
     expect(q.summaryText).toMatch(/waitlist/);
   });
 

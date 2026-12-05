@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Value } from "typebox/value";
 import { SunshineClient, type FetchLike, type MyAgreement, type PoolReport } from "../src/client.js";
 import { agreementText, createLoanTools } from "../src/tools/loan.js";
-import { createPoolTool, poolText } from "../src/tools/pool.js";
+import { createPoolTool, poolText, positionText } from "../src/tools/pool.js";
 import { CreateAgreementParams, InvestorAmountParams, ProposeApprovalParams, createWriteTools, WRITE_TOOL_NAMES } from "../src/tools/writes.js";
 
 interface Call {
@@ -116,6 +116,32 @@ describe("investor pool report", () => {
     expect(real).toMatch(/12\.4% realised over 4 months \(projected 11\.2%\)/);
     expect(real).toMatch(/19\.9% after expected losses.*= 11\.2%/);
     expect(real).toMatch(/not investment advice/);
+  });
+
+  it("adds the investor's own on-chain position: received, not yet, or in review", () => {
+    const pool = { navUsd: 70_000, cashUsd: 70_000, lentUsd: 0 };
+    const got = positionText({ pool, positions: [{ address: ADDR, admitted: true, shares: 25_000, valueUsd: 25_000, allowanceLeftUsd: 0 }] });
+    expect(got).toMatch(/read from the chain/);
+    expect(got).toMatch(/0xabab…abab: DEPOSIT RECEIVED\. It holds 25,000 sSUN shares worth \$25,000\.00/);
+    expect(got).toMatch(/Vault \(on chain\): \$70,000\.00 total/);
+    expect(positionText({ pool, positions: [{ address: ADDR, admitted: true, shares: 0, valueUsd: 0, allowanceLeftUsd: 25_000 }] })).toMatch(/NO DEPOSIT has arrived yet/);
+    expect(positionText({ pool, positions: [{ address: ADDR, admitted: false, shares: 0, valueUsd: 0, allowanceLeftUsd: 0 }] })).toMatch(/waiting for team review/);
+    expect(positionText({ pool, positions: [] })).toMatch(/haven't allocated from this chat/);
+  });
+
+  it("with a sender, the pool report also reads GET /me/pool-position as that sender", async () => {
+    const calls: Call[] = [];
+    const f: FetchLike = async (url, init) => {
+      calls.push({ url, init });
+      const body = url.endsWith("/me/pool-position")
+        ? { pool: { navUsd: 45_000, cashUsd: 45_000, lentUsd: 0 }, positions: [{ address: ADDR, admitted: true, shares: 25_000, valueUsd: 25_000, allowanceLeftUsd: 0 }] }
+        : pool("projected");
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const r = await createPoolTool(client(f), ATON).execute("t", {});
+    expect(calls[1]!.url).toBe("http://api.test/me/pool-position");
+    expect(header(calls[1]!, "x-sunshine-requester")).toBe("telegram:1001");
+    expect(r.content[0]!.text).toMatch(/DEPOSIT RECEIVED/);
   });
 
   it("calls GET /pool/report with the token and no requester", async () => {

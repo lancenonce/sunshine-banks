@@ -34,3 +34,6 @@ contracts/broadcast/
 
 # API tests deploy to their own Anvil
 contracts/deployments/test-*.json
+
+# Notes
+notes.txt

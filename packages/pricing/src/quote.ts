@@ -211,7 +211,7 @@ export function quote(input: QuoteInput, ctx: QuoteContext): Quote {
     },
     {
       label: "Affordability",
-      value: `${formatLocal(p.installmentLocal, market)} ${a.passes ? "≤" : ">"} ${market.affordabilityAlpha} × ${formatLocal(a.cDisplaced, market)} saved = ${formatLocal(a.capLocal, market)} ${a.passes ? "✓" : "✗"}`,
+      value: `payment ${formatLocal(p.installmentLocal, market)} ${a.passes ? "≤" : ">"} cap ${formatLocal(a.capLocal, market)} (${pct(market.affordabilityAlpha, 0)} of ${formatLocal(a.cDisplaced, market)} saved): ${a.passes ? "fits" : "too high"}`,
     },
     { label: "Ladder", value: offer.stage === "base" ? "no changes needed" : adjustments.join("; ") },
   ];
@@ -229,11 +229,18 @@ export function quote(input: QuoteInput, ctx: QuoteContext): Quote {
     if (adjustments.length) lines.push(`To keep it affordable: ${adjustments.join("; ")}.`);
     if (suggestBattery) lines.push("A battery could help with your evening use; ask for a quote with one.");
   } else {
+    const after = Math.max(0, spend.c - a.cDisplaced);
+    const short = p.installmentLocal - a.cDisplaced;
     lines.push(
-      `The best system for you (${system}) would cost about ${formatLocal(p.installmentLocal, market)}/month, but we expect it to save you only about ${formatLocal(a.cDisplaced, market)}/month right now.`,
+      `The best system for you (${system}) would cut your power bill by about ${formatLocal(a.cDisplaced, market)}/month (to about ${formatLocal(after, market)}), but its loan payment would be about ${formatLocal(p.installmentLocal, market)}/month.`,
     );
     lines.push(
-      "We don't want you paying more than you save, so we can add you to the waitlist and let you know when prices or rates change.",
+      short > 0
+        ? `That leaves you about ${formatLocal(short, market)}/month worse off than today.`
+        : `That saves you less than the ${pct(market.affordabilityAlpha, 0)} margin we require (payment at most ${formatLocal(a.capLocal, market)}/month).`,
+    );
+    lines.push(
+      "We only lend when the payment is clearly below what solar saves you, so we can add you to the waitlist and let you know when prices or rates change.",
     );
   }
 

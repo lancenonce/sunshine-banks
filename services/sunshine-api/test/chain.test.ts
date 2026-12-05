@@ -158,6 +158,22 @@ describe.skipIf(!hasFoundry)("on-chain agreements and pool admission (step 3.6)"
     const allowance = await chain.pub.readContract({ address: chain.d.contracts.pool, abi: (await import("@sunshine/shared")).sunshinePoolAbi, functionName: "depositAllowance", args: [INVESTOR] });
     expect(allowance).toBeGreaterThanOrEqual(10_000_000_000n);
 
+    // The bot reads the investor's place in the vault from the chain: admitted, nothing yet...
+    const position = async () => (await s.app.inject({ method: "GET", url: "/me/pool-position", headers: as("telegram:3003") })).json();
+    const before = await position();
+    expect(before.positions).toEqual([expect.objectContaining({ address: INVESTOR, admitted: true, shares: 0, valueUsd: 0 })]);
+    expect((await s.app.inject({ method: "GET", url: "/me/pool-position", headers: as("telegram:9999") })).json().positions).toEqual([]);
+    // ...then the wallet deposits $4,000 and the position shows it.
+    const { sunshinePoolAbi } = await import("@sunshine/shared");
+    const w = createWalletClient({ account: mnemonicToAccount(ANVIL_MNEMONIC, { addressIndex: 3 }), chain: { ...foundry, id: 31337 }, transport: http(RPC) });
+    await chain.pub.waitForTransactionReceipt({ hash: await w.writeContract({ address: chain.d.contracts.usdc, abi: mockUSDCAbi, functionName: "approve", args: [chain.d.contracts.pool, 4_000_000_000n] }) });
+    await chain.pub.waitForTransactionReceipt({ hash: await w.writeContract({ address: chain.d.contracts.pool, abi: sunshinePoolAbi, functionName: "deposit", args: [4_000_000_000n, INVESTOR] }) });
+    const after = await position();
+    expect(after.positions[0].valueUsd).toBeCloseTo(4_000, 0);
+    expect(after.positions[0].shares).toBeGreaterThan(0);
+    expect(after.positions[0].allowanceLeftUsd).toBeCloseTo(before.positions[0].allowanceLeftUsd - 4_000, 2);
+    expect(after.pool.navUsd).toBeCloseTo(before.pool.navUsd + 4_000, 2);
+
     const big = (await s.app.inject({ method: "POST", url: "/pool/admit", headers: as("telegram:3003"), payload: { address: INVESTOR, amountUsd: 30_000 } })).json();
     expect(big).toMatchObject({ executed: false, needsCosign: true });
     expect(big.message).toMatch(/over \$25,000 need a team review[\s\S]*Nothing was taken/);

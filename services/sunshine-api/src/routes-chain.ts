@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { Address, Hex } from "viem";
 import type { ApprovalBook } from "./approvals.js";
-import { Chain, CHAIN_DOWN, ChainError, fromUsd6, type OpenedLoan } from "./chain.js";
+import { Chain, CHAIN_DOWN, ChainError, explain, fromUsd6, type OpenedLoan } from "./chain.js";
 import type { Db } from "./db.js";
 import type { QuoteStore } from "./quotes.js";
 import { parseRequester, requesterKey } from "./remote.js";
@@ -143,6 +143,20 @@ export function registerChainRoutes(app: FastifyInstance, d: ChainRouteDeps) {
     if (!me) return reply.code(400).send({ error: "no_requester" });
     const rows = d.db.prepare("SELECT body FROM chain_loans WHERE requester = ? ORDER BY created_at DESC").all(me.key) as Array<{ body: string }>;
     return { loans: rows.map((r) => JSON.parse(r.body) as ChainLoanRecord) };
+  });
+
+  /** The requester's own place in the vault: every address they were admitted with, read live from the chain. */
+  app.get("/me/pool-position", async (req, reply) => {
+    const me = who(req.headers["x-sunshine-requester"]);
+    if (!me) return reply.code(400).send({ error: "no_requester" });
+    if (!d.chain) return reply.code(503).send({ error: "chain_off", message: CHAIN_DOWN });
+    const rows = d.db.prepare("SELECT DISTINCT address FROM pool_admissions WHERE requester = ?").all(me.key) as Array<{ address: Address }>;
+    try {
+      const [pool, ...positions] = await Promise.all([d.chain.poolOnChain(), ...rows.map((r) => d.chain!.investorPosition(r.address))]);
+      return { pool, positions };
+    } catch (e) {
+      return fail(reply, explain(e));
+    }
   });
 
   app.post<{ Body: { address: Address; amountUsd: number } }>(

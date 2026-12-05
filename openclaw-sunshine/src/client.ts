@@ -53,6 +53,12 @@ interface FxView {
   rule: string;
 }
 
+/** The requester's own place in the vault, read from the chain (GET /me/pool-position). */
+export interface PoolPosition {
+  pool: { navUsd: number; cashUsd: number; lentUsd: number };
+  positions: Array<{ address: string; admitted: boolean; shares: number; valueUsd: number; allowanceLeftUsd: number }>;
+}
+
 /** The requester's own loan (GET /me/agreement). */
 export interface OnChainLoan {
   loanId: number;
@@ -215,6 +221,10 @@ export class SunshineClient {
 
   myAgreement(requester: string, signal?: AbortSignal) {
     return this.request<MyAgreement>("GET", "/me/agreement", undefined, signal, requester);
+  }
+
+  myPoolPosition(requester: string, signal?: AbortSignal) {
+    return this.request<PoolPosition>("GET", "/me/pool-position", undefined, signal, requester);
   }
 
   poolReport(signal?: AbortSignal) {

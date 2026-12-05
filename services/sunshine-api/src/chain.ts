@@ -306,6 +306,19 @@ export class Chain {
     ]);
     return { navUsd: fromUsd6(nav), cashUsd: fromUsd6(cash), lentUsd: fromUsd6(nav - cash) };
   }
+
+  /** One investor address in the vault, read from the chain: admitted?, sSUN held and its value, allowance left. */
+  async investorPosition(investor: Address) {
+    await this.ready();
+    const pool = { address: this.d.contracts.pool, abi: sunshinePoolAbi } as const;
+    const [admitted, shares, allowance] = await Promise.all([
+      this.pub.readContract({ ...pool, functionName: "admitted", args: [investor] }) as Promise<boolean>,
+      this.pub.readContract({ ...pool, functionName: "balanceOf", args: [investor] }) as Promise<bigint>,
+      this.pub.readContract({ ...pool, functionName: "depositAllowance", args: [investor] }) as Promise<bigint>,
+    ]);
+    const value = shares > 0n ? ((await this.pub.readContract({ ...pool, functionName: "convertToAssets", args: [shares] })) as bigint) : 0n;
+    return { address: investor, admitted, shares: fromUsd6(shares), valueUsd: fromUsd6(value), allowanceLeftUsd: fromUsd6(allowance) };
+  }
 }
 
 /** Contract errors in words a customer can be told; anything unknown stays generic. */

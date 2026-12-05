@@ -24,7 +24,7 @@ export default definePluginEntry({
     // cards belong to whoever caused them). The model can't pass or change the sender.
     const owners = new CallOwners();
     api.registerTool((ctx) => stampOwners([createQuoteTool(client, ctx)], ctx, owners), { names: ["sunshine_quote"], workspaceAccess: false });
-    api.registerTool((ctx) => stampOwners([createPoolTool(client)], ctx, owners), { names: ["sunshine_pool_report"], workspaceAccess: false });
+    api.registerTool((ctx) => stampOwners([createPoolTool(client, ctx)], ctx, owners), { names: ["sunshine_pool_report"], workspaceAccess: false });
     // The trusted chat sender decides whose system and loan these tools reach.
     api.registerTool(
       (ctx) =>
