@@ -129,8 +129,6 @@ export class ApprovalBook {
       "",
       "Why the engine supports it:",
       ...a.reasons.map((r) => `• ${r}`),
-      "",
-      "The assistant can't approve. Only a tap in this group decides.",
     ].join("\n");
   }
 

@@ -42,7 +42,8 @@ describe("approvals (step 2.10)", () => {
     expect(a.reasons[0]).toMatch(/^Affordability: ₦[\d,]+\/month is within the ₦[\d,]+ cap/);
     const msg = s.notifier.sent[0]!;
     expect(msg.chatId).toBe(ADMIN);
-    expect(msg.text).toMatch(/Approval needed · AP-[\s\S]*telegram user …001[\s\S]*Only a tap in this group decides/);
+    expect(msg.text).toMatch(/Approval needed · AP-[\s\S]*telegram user …001[\s\S]*Why the engine supports it/);
+    expect(msg.text).not.toMatch(/Only a tap/);
     expect(msg.text).not.toContain("1001"); // no chat ids in the admin group
     expect(msg.buttons![0]!.map((b) => b.callback_data)).toEqual([`appr:ok:${a.approvalId}`, `appr:no:${a.approvalId}`]);
     for (const b of msg.buttons![0]!) expect(Buffer.byteLength(b.callback_data)).toBeLessThanOrEqual(64);

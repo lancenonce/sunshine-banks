@@ -196,6 +196,6 @@ Send me the step numbers that didn't match, with what you saw. A screenshot or a
 
 - **6–7:** Telegram buttons posted by the plugin (`postSessionNotice`) have never run live.
 - **9.6:** the ✏️ Edit button relies on Telegram `submitText`.
-- **10.4:** the gateway might not route taps from the admin group. Use the CLI fallback.
+- **10.4:** taps in the admin group need `TG_ADMIN_USER_ID` in `.env` and the config patch applied (OpenClaw blocks groups until allow-listed). Typing "approve" does nothing; only the buttons decide. CLI fallback: `pnpm customer approve AP-…`.
 - **4:** the built-in light sensor driver was written from the datasheet and hasn't run on this device yet.
 - If `TG_ADMIN_CHAT_ID` stops working: Telegram changes a group's ID when it upgrades the group to a supergroup.

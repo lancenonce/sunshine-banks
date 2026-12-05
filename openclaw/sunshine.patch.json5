@@ -54,6 +54,12 @@
           botToken: "${TG_BORROWER_TOKEN}",
           // pairing: new DMs get a code the operator approves. Switch to open for the demo.
           dmPolicy: "pairing",
+          // The admin group: OpenClaw blocks every group until listed, and group taps never use
+          // DM pairing. Only your own user id may tap ✅/❌; the agent only answers an @mention
+          // there. The API also checks the tap came from TG_ADMIN_CHAT_ID before deciding.
+          groupPolicy: "allowlist",
+          groupAllowFrom: ["${TG_ADMIN_USER_ID}"],
+          groups: { "*": { requireMention: true } },
         },
         investor: {
           enabled: true,
