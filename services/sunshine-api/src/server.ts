@@ -24,6 +24,7 @@ import { registerDemoRoutes } from "./routes-demo.js";
 import { Chain } from "./chain.js";
 import { registerChainRoutes } from "./routes-chain.js";
 import { Keeper, LOAN_STATUS } from "./keeper.js";
+import { ChainFeedSource } from "./chain-feed.js";
 import { fromUsd6 } from "./chain.js";
 import type { ChainLoanRecord } from "./routes-chain.js";
 import { ApprovalBook, registerApprovalRoutes } from "./approvals.js";
@@ -116,7 +117,7 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
   const PUBLIC = new Set(["/health", "/telemetry", "/ws"]);
   app.addHook("onRequest", async (req, reply) => {
     const path = req.url.split("?")[0] ?? req.url;
-    const publicRead = req.method === "GET" && (path === "/" || path.startsWith("/dashboard/") || path.startsWith("/sites"));
+    const publicRead = req.method === "GET" && (path === "/" || path.startsWith("/dashboard/") || path.startsWith("/sites") || path === "/chain/feed");
     if (!opts.env.apiToken || PUBLIC.has(path) || publicRead) return;
     if (req.headers.authorization !== `Bearer ${opts.env.apiToken}`) {
       return reply.code(401).send({ error: "unauthorised" });
@@ -163,6 +164,9 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
       : Chain.fromEnv({ rpcUrl: opts.env.rpcUrl ?? "http://127.0.0.1:8545", deploymentFile: opts.env.deploymentFile, keys: opts.env.chainKeys });
   if (chain) app.log.info(`chain: ${chain.d.contracts.policyGuard} on chain ${chain.d.chainId}`);
   registerChainRoutes(app, { db, chain, quotes: state.quotes, cards, approvals, sites, notifier, adminChatId: opts.env.adminChatId });
+  // Public: everything in the feed is on the chain anyway.
+  const feed = new ChainFeedSource(chain, () => telemetry.nowSec());
+  app.get("/chain/feed", async () => feed.feed());
   const keeper = chain
     ? new Keeper({ db, chain, agreements, sites, quotes: state.quotes, notifier, now: () => telemetry.nowSec(), log: (m) => app.log.info(m) })
     : undefined;

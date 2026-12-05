@@ -246,6 +246,32 @@ describe.skipIf(!hasFoundry)("on-chain agreements and pool admission (step 3.6)"
     expect(mine.onChain.overdueUsd).toBeCloseTo(month1.due.dueUsd, 6);
   });
 
+  it("public feed for the dashboard: pool figures and what happened, in words, no token needed", async () => {
+    const s = await setup();
+    const f = (await s.app.inject({ method: "GET", url: "/chain/feed" })).json();
+    expect(f).toMatchObject({ enabled: true, up: true, chainId: 31337 });
+    expect(f.pool.navUsd).toBeGreaterThanOrEqual(20_000); // the seed deposit at least
+    expect(f.pool.lentUsd).toBeCloseTo(f.pool.navUsd - f.pool.cashUsd, 6);
+    expect(f.decisions).toBeGreaterThan(0);
+    const texts = f.events.map((e: { text: string }) => e.text).join("\n");
+    expect(texts).toMatch(/Loan #\d+ opened for [\w-]+: \$[\d,.]+ over \d+ months at [\d.]+% · pays to 0x[0-9a-fA-F]{4}…[0-9a-fA-F]{4}/);
+    expect(texts).toMatch(/Agent proposed #\d+: AGREEMENT · needs a human co-sign/);
+    expect(texts).toMatch(/co-signed by the approver/);
+    expect(texts).toMatch(/Decision logged: AGREEMENT Q-[\w-]+ · work card [0-9a-f]{8}…/);
+    expect(texts).toMatch(/: month 1 due \$[\d,.]+ · weather W 0\.70 \(cloudy\)/); // loan months, not epoch numbers
+    expect(texts).toMatch(/Demo investor 0x90F7…b906 admitted for up to \$10,000\.00/);
+    expect(texts).toMatch(/Seed liquidity deposited \$20,000\.00 into the pool/);
+    expect(texts).toMatch(/received from the borrower/);
+    expect(texts).not.toMatch(/epoch \d+|month \d{5,}/);
+    expect(texts).not.toMatch(/is now active/); // "active: the pool sent…" already says it
+    expect(texts).not.toMatch(/telegram|1001/i); // no chat identities
+    // Newest first.
+    const blocks = f.events.map((e: { block: number }) => e.block);
+    expect([...blocks].sort((a, b) => b - a)).toEqual(blocks);
+    const off = await setup(false);
+    expect((await off.app.inject({ method: "GET", url: "/chain/feed" })).json()).toMatchObject({ enabled: false });
+  });
+
   it("site ids fit in bytes32 as text", () => {
     expect(bytes32Of("abuja-001")).toMatch(/^0x6162756a612d3030310+$/);
     expect(bytes32Of("x".repeat(40))).toHaveLength(66);

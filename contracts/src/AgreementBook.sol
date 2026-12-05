@@ -93,6 +93,8 @@ contract AgreementBook is IAgreementBook, AccessControl {
     event PaymentReceived(
         uint256 indexed id, uint128 amount, uint128 toInterest, uint128 toPrincipal, uint128 outstanding
     );
+    /// Money arrived from the borrower (after the deposit), before it's applied to any due.
+    event Received(uint256 indexed id, uint128 amount, uint128 credit);
     event StatusChanged(uint256 indexed id, Status status);
     event Refunded(uint256 indexed id, address to, uint128 amount);
     event SupplierChanged(address supplier);
@@ -251,6 +253,7 @@ contract AgreementBook is IAgreementBook, AccessControl {
     function _pay(uint256 id, Loan storage l, uint128 amount) internal {
         l.credit += amount;
         l.paidTotal += amount;
+        emit Received(id, amount, l.credit);
         _applyCredit(id, l);
         _updateStatus(id, l);
     }

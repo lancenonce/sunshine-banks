@@ -19,6 +19,22 @@
     </header>
     <section class="sites" id="sites" aria-label="Customers"></section>
     <p class="empty-state" id="empty" hidden>No customers yet. A card appears here when a customer accepts a quote, or when you register one with <code>pnpm customer</code>.</p>
+
+    <section class="chain" id="chain" aria-labelledby="chain-title" hidden>
+      <header class="chain-head">
+        <h2 id="chain-title">On chain</h2>
+        <span class="chain-meta" id="c-meta"></span>
+      </header>
+      <div class="tiles chain-tiles">
+        <div class="tile"><span class="tile-label">Pool value</span><span class="tile-value" id="c-nav">–</span><span class="tile-sub" id="c-nav-sub"></span></div>
+        <div class="tile"><span class="tile-label">Cash</span><span class="tile-value" id="c-cash">–</span><span class="tile-sub">at least 10% kept back</span></div>
+        <div class="tile"><span class="tile-label">Lent to customers</span><span class="tile-value" id="c-lent">–</span><span class="tile-sub" id="c-lent-sub"></span></div>
+        <div class="tile"><span class="tile-label">Agent decisions logged</span><span class="tile-value" id="c-dec">–</span><span class="tile-sub">work card hashes, public</span></div>
+      </div>
+      <h3 class="feed-title">Latest activity</h3>
+      <ol class="feed" id="c-feed" aria-live="polite"></ol>
+      <p class="chain-note" id="c-note" hidden></p>
+    </section>
   </main>
 
   <template id="site-card">

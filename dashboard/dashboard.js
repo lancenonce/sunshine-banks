@@ -358,3 +358,70 @@ window.addEventListener("resize", () => cards.forEach(renderChart));
 
 syncSites().catch(() => setConn("down", "API unreachable"));
 connect();
+
+// ---- On chain (step 3.10): pool figures and the activity feed, from GET /chain/feed ----
+const chainEl = document.getElementById("chain");
+const feedEl = document.getElementById("c-feed");
+const noteEl = document.getElementById("c-note");
+const seen = new Set();
+const fmtUsd = (n) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+const SOURCE = { loan: "Loan", guard: "Guard", pool: "Pool", decision: "Log" };
+
+function setText(id, text) {
+  document.getElementById(id).textContent = text;
+}
+
+function renderChain(f) {
+  if (!f.enabled) {
+    chainEl.hidden = true;
+    return;
+  }
+  chainEl.hidden = false;
+  if (!f.up) {
+    noteEl.hidden = false;
+    noteEl.textContent = `Chain not reachable: ${f.message ?? "start anvil and redeploy"}`;
+    return;
+  }
+  noteEl.hidden = f.events.length > 0;
+  noteEl.textContent = "Nothing on chain yet. Activity appears here when a quote is approved or an investor allocates.";
+  setText("c-meta", `test chain ${f.chainId} · block ${f.block.toLocaleString("en-US")} · no real money`);
+  setText("c-nav", fmtUsd(f.pool.navUsd));
+  setText("c-nav-sub", `${fmtUsd(f.pool.sharesUsd)} of sSUN shares`);
+  setText("c-cash", fmtUsd(f.pool.cashUsd));
+  setText("c-lent", fmtUsd(f.pool.lentUsd));
+  const parts = Object.entries(f.loans.byStatus).map(([s, n]) => `${n} ${s}`);
+  setText("c-lent-sub", parts.length ? parts.join(" · ") : "no loans yet");
+  setText("c-dec", String(f.decisions));
+
+  const first = seen.size === 0;
+  feedEl.replaceChildren(
+    ...f.events.map((e) => {
+      const key = `${e.tx}:${e.logIndex}`;
+      const li = document.createElement("li");
+      if (!first && !seen.has(key)) li.className = "new";
+      seen.add(key);
+      li.title = `block ${e.block} · tx ${e.tx}`;
+      const t = document.createElement("span");
+      t.className = "t";
+      t.textContent = fmtTime(e.time);
+      const src = document.createElement("span");
+      src.className = "src";
+      src.textContent = SOURCE[e.source] ?? e.source;
+      const txt = document.createElement("span");
+      txt.className = "txt";
+      txt.textContent = e.text;
+      li.append(t, src, txt);
+      return li;
+    }),
+  );
+}
+
+async function pollChain() {
+  try {
+    renderChain(await (await fetch("/chain/feed")).json());
+  } catch {
+    /* API down: the connection badge already says so */
+  }
+}
+pollChain();
+setInterval(pollChain, 3000);

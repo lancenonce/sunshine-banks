@@ -256,10 +256,22 @@ export class Chain {
     });
   }
 
+  /**
+   * Anvil only makes a block when a transaction arrives, so on a quiet chain block.timestamp stops
+   * at the last transaction and the contract thinks the month hasn't ended. Mine an empty block
+   * to bring its clock up to now. Local Anvil only (chain id 31337); real chains keep making blocks.
+   */
+  private async catchUpClock() {
+    if (this.d.chainId !== 31337) return;
+    const latest = await this.pub.getBlock();
+    if (Number(latest.timestamp) < Math.floor(Date.now() / 1000) - 1) await this.pub.request({ method: "evm_mine" } as never);
+  }
+
   /** Post an ended month's due as the pricing engine computed it, with the weather index it used. */
   postDue(id: number, epoch: number, dueUsd: number, W: number, weatherBalanceUsd: number): Promise<Hex> {
     return this.serial(async () => {
       try {
+        await this.catchUpClock();
         const args = [BigInt(id), BigInt(epoch), usd6(dueUsd), Math.round(W * 10_000), usd6(Math.max(0, weatherBalanceUsd))] as const;
         return (await this.send("oracle", { address: this.d.contracts.agreementBook, abi: agreementBookAbi, functionName: "postDue", args })).hash;
       } catch (e) {
