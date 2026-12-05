@@ -5,6 +5,7 @@ import { createLoanTools, LOAN_TOOL_NAMES } from "./tools/loan.js";
 import { createPoolTool } from "./tools/pool.js";
 import { createQuoteTool } from "./tools/quote.js";
 import { createRemoteTools, REMOTE_TOOL_NAMES } from "./tools/remote.js";
+import { createWhyTools, WHY_TOOL_NAMES } from "./tools/why.js";
 import { createWriteTools, WRITE_TOOL_NAMES } from "./tools/writes.js";
 import { CallOwners, CARD_NAMESPACE, createWorkCardHandlers, stampOwners, type NoticeRuntime, type TelegramTapCtx } from "./workcard-hooks.js";
 
@@ -21,10 +22,10 @@ export default definePluginEntry({
     api.registerTool((ctx) => stampOwners([createQuoteTool(client)], ctx, owners), { names: ["sunshine_quote"], workspaceAccess: false });
     api.registerTool((ctx) => stampOwners([createPoolTool(client)], ctx, owners), { names: ["sunshine_pool_report"], workspaceAccess: false });
     // The trusted chat sender decides whose system and loan these tools reach.
-    api.registerTool((ctx) => stampOwners([...createRemoteTools(client, ctx), ...createLoanTools(client, ctx)], ctx, owners), {
-      names: [...REMOTE_TOOL_NAMES, ...LOAN_TOOL_NAMES],
-      workspaceAccess: false,
-    });
+    api.registerTool(
+      (ctx) => stampOwners([...createRemoteTools(client, ctx), ...createLoanTools(client, ctx), ...createWhyTools(client, ctx)], ctx, owners),
+      { names: [...REMOTE_TOOL_NAMES, ...LOAN_TOOL_NAMES, ...WHY_TOOL_NAMES], workspaceAccess: false },
+    );
     // Write actions are optional: an agent gets one only if its tools.allow names it.
     api.registerTool((ctx) => stampOwners(createWriteTools(client, ctx), ctx, owners), {
       names: [...WRITE_TOOL_NAMES],

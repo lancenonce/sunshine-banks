@@ -22,13 +22,22 @@ export interface WorkCardDraft {
   inputs: Record<string, unknown>;
   /** Ids this card is about, e.g. { quoteId } — /why can be asked by these too. */
   refs: Record<string, string>;
+  /** Why it came out this way, in the engine's words (/why replays these). */
+  reasons: string[];
+  /** Where the inputs came from: satellite source and hash, formula version, rates. */
+  sources: string[];
 }
 
-export interface WorkCard extends WorkCardDraft {
+export interface WorkCard extends Omit<WorkCardDraft, "reasons" | "sources"> {
   cardId: string;
   createdAt: string;
   /** sha256 of the card's canonical JSON: what goes on chain in the DecisionLog (step 3.x). */
   hash: string;
+  /** Cards stored before step 2.7 have none. */
+  reasons?: string[];
+  sources?: string[];
+  /** The API re-hashed the stored card on read and it still matches. */
+  verified?: boolean;
 }
 
 const money = (sym: string, n: number) => `${sym}${Math.round(n).toLocaleString("en-US")}`;
@@ -63,6 +72,21 @@ function quoteCard(params: Record<string, unknown>, d: Details): WorkCardDraft |
     math: [...q.math, { label: "Formula", value: `${q.formulaVersion}${q.memoryRef ? ` · memory ${q.memoryRef}` : ""}` }],
     inputs: safeInputs(params),
     refs: { quoteId: r.quoteId },
+    reasons: [
+      q.status === "ok"
+        ? `Passes the affordability check: ${money(sym, o.price.installmentLocal)}/mo is within your ${money(sym, o.affordability.capLocal)} cap`
+        : `Nothing fits within your ${money(sym, o.affordability.capLocal)} cap, even after the fallback steps`,
+      ...(q.adjustments ?? []),
+      ...(q.suggestBattery && !o.batteryKwh ? ["A battery is worth adding for evening use or outages"] : []),
+    ],
+    sources: [
+      ...(r.climatology
+        ? [`Sun at ${r.location?.city ?? (r.location ? `${r.location.lat.toFixed(2)}, ${r.location.lon.toFixed(2)}` : "your location")}: ${r.climatology.source}${r.climatology.sourceHash ? ` (data hash ${r.climatology.sourceHash.slice(0, 12)})` : ""}`]
+        : []),
+      `${q.apr ? `Rate ${pct(q.apr.apr, 2)} APR and price` : "Price"} from pricing engine ${q.formulaVersion}`,
+      ...(q.fxLocalPerUsd ? [`FX ${Math.round(q.fxLocalPerUsd).toLocaleString("en-US")} ${q.currency}/USD`] : []),
+      ...(q.memoryRef ? [`Your facts: memory ${q.memoryRef}`] : ["Your facts: as you told the bot in this chat"]),
+    ],
   };
 }
 
@@ -97,6 +121,17 @@ function agreementCard(d: Details): WorkCardDraft | null {
     math,
     inputs: {},
     refs: { agreementId: t.agreementId },
+    reasons: [
+      ...(cur?.projectedDue ? [cur.projectedDue.rule] : []),
+      ...(cur?.projectedFx?.capped ? [cur.projectedFx.rule] : []),
+      ...(a.history.at(-1)?.flexSuspended ? ["Weather flex was paused last month: the meter was silent for over 7 days"] : []),
+      ...(review?.ratchet ? [review.ratchet.summary] : []),
+      "Payments follow the weather index, never your meter: low meter readings only ask the installer to check",
+    ],
+    sources: [
+      ...(cur?.performance ? [`Weather index W ${cur.performance.W.toFixed(2)}: ${cur.performance.wSource}`] : []),
+      `Loan terms fixed at signing: ${pct(t.apr, 2)} APR, ${t.tenorMonths} months, FX ${Math.round(t.fxLocalPerUsdAtStart)}/USD at start`,
+    ],
   };
 }
 
@@ -122,6 +157,10 @@ function poolCard(d: Details): WorkCardDraft | null {
     ],
     inputs: {},
     refs: {},
+    reasons: realised
+      ? [`Realised yield is measured from ${r.historyEpochs} closed months of repayments`]
+      : [`Shown as projected until 3 months of repayments exist (${r.historyEpochs} so far)`],
+    sources: p.assumptions,
   };
 }
 
@@ -137,6 +176,8 @@ function switchCard(params: Record<string, unknown>, d: Details): WorkCardDraft 
     ],
     inputs: safeInputs(params),
     refs: {},
+    reasons: ["You asked for it in this chat, and only the system linked to your chat can be switched"],
+    sources: ["Your linked meter (the CoreS3 companion over USB)"],
   };
 }
 
@@ -167,4 +208,29 @@ export function cardText(c: Pick<WorkCard, "title" | "cardId">): string {
 export function cardMathText(c: Pick<WorkCard, "title" | "math" | "cardId" | "hash">): string {
   const lines = c.math.map((l) => `• ${l.label}: ${l.value}`);
   return [`🧾 ${c.title}`, "", ...lines, "", `card ${c.cardId} · ${c.hash.slice(0, 12)}`].join("\n");
+}
+
+/** Plain-language replay of a card (/why, the Why? button, sunshine_why). */
+export function whyText(c: WorkCard): string {
+  const asked = Object.entries(c.inputs)
+    .filter(([, v]) => v !== undefined && v !== null && v !== "")
+    .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`);
+  const integrity =
+    c.verified === true
+      ? `✓ Unchanged since ${c.createdAt.slice(0, 16).replace("T", " ")} UTC (hash ${c.hash.slice(0, 16)}… re-checked)`
+      : c.verified === false
+        ? `⚠ This record no longer matches its hash ${c.hash.slice(0, 16)}…: treat it as altered`
+        : `Hash ${c.hash.slice(0, 16)}…`;
+  return [
+    `Why: ${c.title}`,
+    ...(c.reasons?.length ? ["", "Decided because:", ...c.reasons.map((r) => `• ${r}`)] : []),
+    "",
+    "The numbers:",
+    ...c.math.map((l) => `• ${l.label}: ${l.value}`),
+    ...(c.sources?.length ? ["", "Based on:", ...c.sources.map((s) => `• ${s}`)] : []),
+    ...(asked.length ? ["", "Asked with:", ...asked.map((a) => `• ${a}`)] : []),
+    "",
+    `Every number came from the Sunshine Banks engine, not the assistant. Card ${c.cardId}.`,
+    integrity,
+  ].join("\n");
 }

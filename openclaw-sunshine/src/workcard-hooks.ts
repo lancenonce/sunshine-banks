@@ -8,7 +8,9 @@
  */
 import type { SunshineClient } from "./client.js";
 import { SunshineApiError } from "./client.js";
-import { cardMathText, cardText, toWorkCard, type WorkCard } from "./workcards.js";
+import { cardMathText, cardText, toWorkCard, whyText, type WorkCard } from "./workcards.js";
+
+export { whyText };
 
 export const CARD_NAMESPACE = "wcard";
 export const CARD_NOTICE_TYPE = "sunshine-work-card";
@@ -108,23 +110,6 @@ function telegramButtons(cardId: string, open: boolean) {
   return [buttons(cardId, open).map((b) => ({ text: b.label, callback_data: b.action.value }))];
 }
 
-/** Plain-language replay of a card: what was asked, what it was based on, what came out. */
-export function whyText(c: WorkCard): string {
-  const asked = Object.entries(c.inputs)
-    .filter(([, v]) => v !== undefined && v !== null && v !== "")
-    .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`);
-  return [
-    `Why: ${c.title}`,
-    "",
-    `Tool: ${c.tool} at ${c.createdAt.slice(0, 19).replace("T", " ")} UTC`,
-    ...(asked.length ? ["Asked with:", ...asked.map((a) => `• ${a}`)] : []),
-    "Based on:",
-    ...c.math.map((l) => `• ${l.label}: ${l.value}`),
-    "",
-    `Every number came from the Sunshine Banks engine, not the assistant. Card ${c.cardId}, hash ${c.hash.slice(0, 16)}…`,
-  ].join("\n");
-}
-
 export function createWorkCardHandlers(deps: { client: SunshineClient; runtime: NoticeRuntime; log: Logger; owners?: CallOwners }) {
   const { client, runtime, log } = deps;
   const owners = deps.owners ?? new CallOwners();
@@ -134,10 +119,10 @@ export function createWorkCardHandlers(deps: { client: SunshineClient; runtime: 
     const callId = event.toolCallId ?? ctx.toolCallId;
     const owner = owners.take(callId); // always take, so the map never holds stale entries
     if (!event.toolName.startsWith("sunshine_") || event.error) return;
-    const details = (event.result as { details?: unknown } | undefined)?.details;
-    const draft = toWorkCard(event.toolName, event.params ?? {}, details);
-    if (!draft) return;
     try {
+      const details = (event.result as { details?: unknown } | undefined)?.details;
+      const draft = toWorkCard(event.toolName, event.params ?? {}, details);
+      if (!draft) return;
       const requester = requesterOf(ctx.requester) ?? owner;
       // A card nobody can open is useless: say so instead of storing an orphan.
       if (!requester) log.warn(`sunshine: no verified sender for ${event.toolName}; its work card won't open from buttons or /why`);

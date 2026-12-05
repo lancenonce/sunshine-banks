@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildServer } from "../src/server.js";
-import { canonicalJson } from "../src/workcards.js";
+import { openDb } from "../src/db.js";
+import { canonicalJson, WorkCardStore } from "../src/workcards.js";
 
 const auth = { authorization: "Bearer t" };
 const as = (who: string) => ({ ...auth, "x-sunshine-requester": who });
@@ -47,5 +48,29 @@ describe("work cards", () => {
     expect((await app.inject({ method: "GET", url: `/workcards/${saved.cardId}`, headers: auth })).statusCode).toBe(200); // admin
     expect((await app.inject({ method: "GET", url: `/workcards/${saved.cardId}` })).statusCode).toBe(401);
     expect((await app.inject({ method: "POST", url: "/workcards", headers: auth, payload: { ...card, tool: "rm -rf" } })).statusCode).toBe(400);
+  });
+});
+
+describe("work cards: /why replay (step 2.7)", () => {
+  it("keep reasons and sources, re-check the hash on read, and can be found by hash prefix", async () => {
+    const app = await makeApp();
+    const body = { ...card, reasons: ["Passes the affordability check"], sources: ["NASA POWER climatology"] };
+    const saved = (await app.inject({ method: "POST", url: "/workcards", headers: as("telegram:1001"), payload: body })).json();
+    const read = (await app.inject({ method: "GET", url: `/workcards/${saved.hash.slice(0, 12)}`, headers: as("telegram:1001") })).json();
+    expect(read.cardId).toBe(saved.cardId);
+    expect(read.reasons).toEqual(body.reasons);
+    expect(read.sources).toEqual(body.sources);
+    expect(read.verified).toBe(true);
+    // A hash prefix doesn't cross chats either.
+    expect((await app.inject({ method: "GET", url: `/workcards/${saved.hash.slice(0, 12)}`, headers: as("telegram:2002") })).statusCode).toBe(404);
+  });
+
+  it("an edited record no longer verifies", () => {
+    const db = openDb();
+    const store = new WorkCardStore(db);
+    const saved = store.add({ ...card, reasons: ["original"] }, "telegram:1001");
+    expect(store.find(saved.cardId, "telegram:1001")!.verified).toBe(true);
+    db.prepare("UPDATE work_cards SET body = ? WHERE card_id = ?").run(JSON.stringify({ ...saved, title: "Quoted 1 kWp" }), saved.cardId);
+    expect(store.find(saved.cardId, "telegram:1001")!.verified).toBe(false);
   });
 });
