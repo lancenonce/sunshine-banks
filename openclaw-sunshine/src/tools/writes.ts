@@ -23,7 +23,9 @@ const Address = Type.String({ pattern: "^0x[0-9a-fA-F]{40}$", description: "Publ
 
 export const CreateAgreementParams = Type.Object(
   {
-    quoteId: Type.String({ pattern: "^Q-[0-9A-Za-z-]{1,60}$", description: "The quote the user accepted." }),
+    quoteId: Type.Optional(
+      Type.String({ pattern: "^Q-[0-9A-Za-z-]{1,60}$", description: "Optional. Leave out to use the quote this chat had approved (the usual case)." }),
+    ),
     borrowerAddress: Address,
   },
   { additionalProperties: false },
@@ -55,8 +57,9 @@ export function createWriteTools(client: SunshineClient, ctx: RequesterContext) 
       name: "sunshine_create_agreement",
       label: "Sign loan agreement",
       description:
-        "Put the loan agreement on chain for a quote the team has approved, with the borrower's public wallet address. Returns the deposit amount, the loan's payment address and a wallet link. " +
-        "Only after the approval message; the API refuses quotes that aren't approved.",
+        "Put the loan agreement on chain with the borrower's public wallet address, for the quote the team approved. Returns the deposit amount, the loan's payment address and a wallet link. " +
+        "Call it EVERY time the user sends a wallet address after accepting a quote: you can't see the team's decision in this chat, and this tool checks it. " +
+        "If the quote isn't approved yet it changes nothing and says so.",
       parameters: CreateAgreementParams,
       async execute(_id: string, p: Static<typeof CreateAgreementParams>, signal?: AbortSignal): Promise<ToolResult> {
         if (!requester) return failure("sunshine_create_agreement", NO_SENDER);

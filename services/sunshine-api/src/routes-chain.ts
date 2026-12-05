@@ -70,14 +70,14 @@ export function registerChainRoutes(app: FastifyInstance, d: ChainRouteDeps) {
       `Wallet link: ${rec.eip681}`,
     ].join("\n");
 
-  app.post<{ Body: { quoteId: string; borrowerAddress: Address } }>(
+  app.post<{ Body: { quoteId?: string; borrowerAddress: Address } }>(
     "/agreements",
     {
       schema: {
         body: {
           type: "object",
           additionalProperties: false,
-          required: ["quoteId", "borrowerAddress"],
+          required: ["borrowerAddress"],
           properties: { quoteId: { type: "string", pattern: "^Q-[0-9A-Za-z-]{1,60}$" }, borrowerAddress: address },
         },
       },
@@ -85,7 +85,12 @@ export function registerChainRoutes(app: FastifyInstance, d: ChainRouteDeps) {
     async (req, reply) => {
       const me = who(req.headers["x-sunshine-requester"]);
       if (!me) return reply.code(400).send({ error: "no_requester", message: "Signing an agreement needs a verified chat sender." });
-      const { quoteId, borrowerAddress } = req.body;
+      const { borrowerAddress } = req.body;
+      // No quote named: the chat's latest approved acceptance, else its latest one (so the answer
+      // says "still in review" or "not approved" for the quote they actually accepted).
+      const mine = d.approvals.list(me.key);
+      const quoteId = req.body.quoteId ?? (mine.find((a) => a.status === "approved") ?? mine[0])?.quoteId;
+      if (!quoteId) return reply.code(409).send({ error: "not_accepted", message: "There's no accepted quote in this chat yet. Accept a quote first; the team reviews it before an agreement is made." });
       const q = d.quotes.get(quoteId);
       const card = d.cards.find(quoteId, me.key);
       if (!q || !card) return reply.code(404).send({ error: "unknown_quote", message: `No quote ${quoteId} was made in this chat.` });

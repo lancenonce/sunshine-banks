@@ -283,7 +283,7 @@ export class SunshineClient {
   }
 
   // Write actions (optional tools). The API answers 501 until the chain lands (step 3.6).
-  createAgreement(requester: string, body: { quoteId: string; borrowerAddress: string }, signal?: AbortSignal) {
+  createAgreement(requester: string, body: { quoteId?: string; borrowerAddress: string }, signal?: AbortSignal) {
     return this.request<{ message: string }>("POST", "/agreements", body, signal, requester);
   }
 

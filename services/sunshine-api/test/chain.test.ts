@@ -112,10 +112,13 @@ describe.skipIf(!hasFoundry)("on-chain agreements and pool admission (step 3.6)"
   it("no agreement until the quote is accepted and the admin group approves", async () => {
     const s = await setup();
     expect((await s.sign()).json().error).toBe("not_accepted");
+    const bare = () => s.app.inject({ method: "POST", url: "/agreements", headers: as(ME), payload: { borrowerAddress: BORROWER } });
+    expect((await bare()).json().error).toBe("not_accepted");
     await s.app.inject({ method: "POST", url: `/me/quotes/${s.quote.quoteId}/accept`, headers: as(ME) });
     const r = await s.sign();
     expect(r.statusCode).toBe(409);
     expect(r.json().message).toMatch(/still with the team for review[\s\S]*Nothing was taken/);
+    expect((await bare()).json().error).toBe("awaiting_review"); // no quote named: the one they accepted
     expect((await s.sign("telegram:2002")).statusCode).toBe(404); // someone else's quote
   });
 
@@ -146,6 +149,9 @@ describe.skipIf(!hasFoundry)("on-chain agreements and pool admission (step 3.6)"
     const again = (await s.sign()).json();
     expect(again.loanId).toBe(rec.loanId);
     expect(again.message).toMatch(/already #\d+/);
+    // The bot may leave the quote out: the chat's approved quote is used.
+    const bare = await s.app.inject({ method: "POST", url: "/agreements", headers: as(ME), payload: { borrowerAddress: BORROWER } });
+    expect(bare.json().loanId).toBe(rec.loanId);
     expect((await s.app.inject({ method: "GET", url: "/me/chain-loans", headers: as(ME) })).json().loans).toHaveLength(1);
   });
 
