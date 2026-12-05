@@ -132,11 +132,11 @@ describe("write tools: optional, strict, stubbed", () => {
 
   it("relay the API's 'not available yet' plainly while the chain isn't there", async () => {
     const calls: Call[] = [];
-    const api = fakeApi(501, { error: "not_available_yet", message: "Investing in the pool isn't available yet in this demo (arrives in step 3.6)." }, calls);
+    const api = fakeApi(501, { error: "not_available_yet", message: "Investing in the pool isn't available yet in this demo. Nothing was taken or changed." }, calls);
     const admit = createWriteTools(client(api), ATON).find((t) => t.name === "sunshine_admit_investor")!;
     const r = await admit.execute("t", { address: ADDR, amountUsd: 10_000 });
     expect(r.details).toMatchObject({ ok: false });
-    expect(r.content[0]!.text).toMatch(/isn't available yet.*step 3\.6/);
+    expect(r.content[0]!.text).toMatch(/isn't available yet[\s\S]*Nothing was taken/);
     expect(calls[0]!.url).toBe("http://api.test/pool/admit");
     expect(header(calls[0]!, "x-sunshine-requester")).toBe("telegram:1001");
   });

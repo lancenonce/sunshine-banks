@@ -4,6 +4,7 @@ packages:
   - "openclaw-sunshine"
   - "dashboard"
   - "scripts"
+  - "contracts"
 
 allowBuilds:
   esbuild: true

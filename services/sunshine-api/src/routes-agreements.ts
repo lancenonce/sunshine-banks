@@ -38,7 +38,8 @@ export function registerAgreementRoutes(app: FastifyInstance, book: AgreementBoo
   // Write actions: contract fixed now, chain behind them later. The bot's optional write tools
   // call these; until then they answer 501 with a sentence the bot relays.
   const later = (what: string, step: string) => async (_req: unknown, reply: { code: (n: number) => { send: (b: unknown) => unknown } }) =>
-    reply.code(501).send({ error: "not_available_yet", message: `${what} isn't available yet in this demo (arrives in step ${step}).` });
+    // `step` is for us (the build plan); customers only hear that it's coming.
+    reply.code(501).send({ error: "not_available_yet", message: `${what} isn't available yet in this demo. Nothing was taken or changed.`, plannedStep: step });
   const address = { type: "string", pattern: "^0x[0-9a-fA-F]{40}$" } as const;
   const body = (required: string[], properties: Record<string, unknown>) => ({
     schema: { body: { type: "object", additionalProperties: false, required, properties } },

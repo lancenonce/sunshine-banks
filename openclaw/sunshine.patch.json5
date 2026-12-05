@@ -26,7 +26,20 @@
         // safe but slow and adds an unexplained "exec" tool to a public bot.
         // Remote-control tools act only on the system linked to the verified Telegram sender.
         tools: {
-          allow: ["sunshine_quote", "sunshine_link_system", "sunshine_my_system", "sunshine_set_appliance", "sunshine_agreement_status", "sunshine_site_live", "sunshine_why", "sunshine_memory"],
+          allow: ["sunshine_quote", "sunshine_link_system", "sunshine_my_system", "sunshine_set_appliance", "sunshine_agreement_status", "sunshine_site_live", "sunshine_why", "sunshine_memory", "sunshine_accept_quote"],
+          codeMode: false,
+        },
+      },
+      // Investor desk (step 2.5): pool report, /why, and allocation/withdrawal requests.
+      // The two write tools are optional plugin tools: only this agent allows them, and the API
+      // answers "not available yet" until the pool contract is live (step 3.6).
+      "sunshine-investor": {
+        name: "Sunshine (investor desk)",
+        workspace: "~/.openclaw/workspace-sunshine-investor",
+        identity: { name: "Sunshine Banks Investors" },
+        skills: ["sunshine-investor"],
+        tools: {
+          allow: ["sunshine_pool_report", "sunshine_why", "sunshine_admit_investor", "sunshine_request_withdrawal"],
           codeMode: false,
         },
       },
@@ -42,10 +55,18 @@
           // pairing: new DMs get a code the operator approves. Switch to open for the demo.
           dmPolicy: "pairing",
         },
+        investor: {
+          enabled: true,
+          botToken: "${TG_INVESTOR_TOKEN}",
+          dmPolicy: "pairing",
+        },
       },
     },
   },
-  bindings: [{ agentId: "sunshine-borrower", match: { channel: "telegram", accountId: "borrower" } }],
+  bindings: [
+    { agentId: "sunshine-borrower", match: { channel: "telegram", accountId: "borrower" } },
+    { agentId: "sunshine-investor", match: { channel: "telegram", accountId: "investor" } },
+  ],
   plugins: {
     entries: {
       // apiToken: the API trusts the requester header (chat sender) only behind this token.

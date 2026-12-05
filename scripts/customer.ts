@@ -9,10 +9,13 @@
  *   pnpm customer switch abuja-001 ac on              # remote-control an appliance (admin)
  *   pnpm customer agreement abuja-001                 # the loan: this month's due, history, rate
  *   pnpm customer pool                                # pool report: projected/realised yield
+ *   pnpm customer approvals                           # quote acceptances waiting for the admin group
+ *   pnpm customer approve AP-mx1-ab12 [reject]        # decide one from the laptop (fallback for the group buttons)
  *   pnpm customer demo                                # demo controls: current weather / FX overrides
  *   pnpm customer demo weather 0.7 [site] [--month]   # cloudy (0.3–1.6, 1 = typical); all sites until reset
  *   pnpm customer demo fx NG -25                      # the naira loses 25% of its value
  *   pnpm customer demo reset                          # back to typical weather and market FX
+ *   pnpm customer demo new-loan abuja-001             # a fresh loan for a site (60 s months finish loans fast)
  *
  * Reads API_TOKEN and SUNSHINE_API_URL from the repo .env.
  */
@@ -157,6 +160,25 @@ switch (cmd) {
     printPool((await call("GET", "/pool/report")) as PoolReport);
     break;
   }
+  case "approvals": {
+    const { approvals } = (await call("GET", "/approvals")) as { approvals: Approval[] };
+    if (!approvals.length) console.log("no acceptances yet");
+    for (const a of approvals) console.log(`${a.approvalId}  ${a.status.padEnd(8)}  ${a.quoteId}  ${a.summary}${a.decidedBy ? `  (by ${a.decidedBy})` : ""}`);
+    break;
+  }
+  case "approve": {
+    const id = need(arg, "approval id (AP-…)");
+    const chatId = process.env.TG_ADMIN_CHAT_ID;
+    if (!chatId) {
+      console.error("TG_ADMIN_CHAT_ID isn't set in .env: approvals need the admin group configured");
+      process.exit(1);
+    }
+    const decision = positionals[2] === "reject" ? "reject" : "approve";
+    // Acts as the admin group: anyone holding the API token is the operator.
+    const a = (await call("POST", `/approvals/${encodeURIComponent(id)}/decide`, { decision, chatId, senderId: "cli_operator" })) as Approval;
+    console.log(`${a.approvalId} ${a.status} · customer notified in Telegram`);
+    break;
+  }
   case "demo": {
     const [, , a1, a2] = positionals;
     if (!arg || arg === "status") printDemo((await call("GET", "/demo")) as DemoStatus);
@@ -171,11 +193,15 @@ switch (cmd) {
       const r = (await call("POST", "/demo/fx", { market, currencyChange: pct / 100 })) as { base: number; now: number; effect: DemoEffect[] };
       console.log(`${market} currency ${pct > 0 ? "+" : ""}${pct}%: ${r.base.toLocaleString("en-US")} → ${r.now.toLocaleString("en-US")} per USD`);
       printEffect(r.effect);
+    } else if (arg === "new-loan") {
+      const siteId = need(a1, "site id");
+      const r = (await call("POST", "/demo/new-loan", { siteId })) as { agreementId: string; tenorMonths: number; installmentUsd: number; apr: number; startsInSec: number };
+      console.log(`${r.agreementId}: fresh ${r.tenorMonths}-month loan at ${(r.apr * 100).toFixed(2)}%, instalment ${usd(r.installmentUsd)}, month 1 starts in ${r.startsInSec}s`);
     } else if (arg === "reset") {
       await call("POST", "/demo/reset");
       console.log("demo reset: typical weather, market FX");
     } else {
-      console.error("usage: pnpm customer demo [status|weather <W> [site] [--month]|fx <market> <pct>|reset]");
+      console.error("usage: pnpm customer demo [status|weather <W> [site] [--month]|fx <market> <pct>|new-loan <site>|reset]");
       process.exit(1);
     }
     break;
@@ -261,6 +287,7 @@ function printPool(r: PoolReport) {
 
 // ---- demo controls ---------------------------------------------------------------------
 
+interface Approval { approvalId: string; status: string; quoteId: string; summary: string; decidedBy?: string }
 interface DemoEffect { siteId: string; agreementId: string; month: number | null; phase: string; installmentUsd: number; projectedDueUsd: number | null; projectedDueLocal: number | null; rule: string | null; fxRule: string | null }
 interface DemoStatus {
   epoch: { index: number; seconds: number; endsInSec: number };

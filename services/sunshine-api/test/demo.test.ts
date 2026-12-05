@@ -88,6 +88,26 @@ describe("demo controls (step 3.8)", () => {
     expect((await a.app.inject({ method: "POST", url: "/demo/reset" })).statusCode).toBe(401);
   });
 
+  it("new-loan restarts a site's loan from next month with an empty history", async () => {
+    const a = await withSite();
+    await playMonth(a);
+    await playMonth(a);
+    a.clock.t += 1;
+    const before = (await a.app.inject({ method: "GET", url: `/agreements/${a.agreementId}`, headers: auth })).json();
+    expect(before.history.length).toBeGreaterThan(0);
+    const r = (await a.post("/demo/new-loan", { siteId: "lagos-001" })).json();
+    expect(r.agreementId).toBe(a.agreementId);
+    expect(r.startsInSec).toBeGreaterThan(0);
+    expect(r.startsInSec).toBeLessThanOrEqual(EPOCH);
+    const after = (await a.app.inject({ method: "GET", url: `/agreements/${a.agreementId}`, headers: auth })).json();
+    expect(after.history).toEqual([]);
+    expect(after.agreement.installmentUsd).toBeCloseTo(before.agreement.installmentUsd, 6);
+    const pool = (await a.app.inject({ method: "GET", url: "/pool/report", headers: auth })).json();
+    expect(pool.loans.active).toBe(1);
+    expect((await a.post("/demo/new-loan", { siteId: "nope" })).statusCode).toBe(404);
+    expect((await a.app.inject({ method: "POST", url: "/demo/new-loan", payload: { siteId: "lagos-001" } })).statusCode).toBe(401);
+  });
+
   it("don't exist with real monthly billing", async () => {
     const a = await makeApp(30 * 86_400);
     expect((await a.post("/demo/weather", { W: 0.7 })).statusCode).toBe(404);

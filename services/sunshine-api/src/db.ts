@@ -68,6 +68,15 @@ CREATE TABLE IF NOT EXISTS memory_pending (
   created_at   INTEGER NOT NULL,
   changes      TEXT    NOT NULL
 );
+-- Quote acceptances waiting for (or decided by) the admin group. Body holds the full record.
+CREATE TABLE IF NOT EXISTS approvals (
+  approval_id TEXT PRIMARY KEY,
+  created_at  TEXT NOT NULL,
+  quote_id    TEXT NOT NULL,
+  requester   TEXT NOT NULL,
+  status      TEXT NOT NULL,
+  body        TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS agreement_epochs (
   agreement_id TEXT    NOT NULL,
   k            INTEGER NOT NULL,

@@ -5,12 +5,18 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-"$ROOT/scripts/install-agents.sh"
-
 if ! openclaw agents list 2>/dev/null | grep -q "sunshine-borrower"; then
   openclaw agents add sunshine-borrower --non-interactive \
     --workspace "$HOME/.openclaw/workspace-sunshine-borrower" --model deepseek/deepseek-v4-pro
 fi
+
+if ! openclaw agents list 2>/dev/null | grep -q "sunshine-investor"; then
+  openclaw agents add sunshine-investor --non-interactive \
+    --workspace "$HOME/.openclaw/workspace-sunshine-investor" --model deepseek/deepseek-v4-pro
+fi
+
+# After the agents exist, so our SOUL/skills overwrite the first-run workspace files.
+"$ROOT/scripts/install-agents.sh"
 
 openclaw config patch --file "$ROOT/openclaw/sunshine.patch.json5"
 openclaw config validate

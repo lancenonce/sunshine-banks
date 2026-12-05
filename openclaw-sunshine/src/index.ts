@@ -7,6 +7,8 @@ import { createQuoteTool } from "./tools/quote.js";
 import { createRemoteTools, REMOTE_TOOL_NAMES } from "./tools/remote.js";
 import { createMemoryHandlers, MEMORY_NAMESPACE, type MemoryTapCtx } from "./memory-hooks.js";
 import { createMemoryTools, MEMORY_TOOL_NAMES } from "./tools/memory.js";
+import { ACCEPT_TOOL_NAMES, createAcceptTools } from "./tools/accept.js";
+import { APPROVAL_NAMESPACE, createApprovalHandlers, type ApprovalTapCtx } from "./approval-hooks.js";
 import { createWhyTools, WHY_TOOL_NAMES } from "./tools/why.js";
 import { createWriteTools, WRITE_TOOL_NAMES } from "./tools/writes.js";
 import { CallOwners, CARD_NAMESPACE, createWorkCardHandlers, stampOwners, type NoticeRuntime, type TelegramTapCtx } from "./workcard-hooks.js";
@@ -27,11 +29,11 @@ export default definePluginEntry({
     api.registerTool(
       (ctx) =>
         stampOwners(
-          [...createRemoteTools(client, ctx), ...createLoanTools(client, ctx), ...createWhyTools(client, ctx), ...createMemoryTools(client, ctx)],
+          [...createRemoteTools(client, ctx), ...createLoanTools(client, ctx), ...createWhyTools(client, ctx), ...createMemoryTools(client, ctx), ...createAcceptTools(client, ctx)],
           ctx,
           owners,
         ),
-      { names: [...REMOTE_TOOL_NAMES, ...LOAN_TOOL_NAMES, ...WHY_TOOL_NAMES, ...MEMORY_TOOL_NAMES], workspaceAccess: false },
+      { names: [...REMOTE_TOOL_NAMES, ...LOAN_TOOL_NAMES, ...WHY_TOOL_NAMES, ...MEMORY_TOOL_NAMES, ...ACCEPT_TOOL_NAMES], workspaceAccess: false },
     );
     // Write actions are optional: an agent gets one only if its tools.allow names it.
     api.registerTool((ctx) => stampOwners(createWriteTools(client, ctx), ctx, owners), {
@@ -68,6 +70,13 @@ export default definePluginEntry({
       acceptsArgs: true,
       requireAuth: false,
       handler: (ctx) => memory.memoryCommand(ctx),
+    });
+    // Admin group Approve / Reject (the API checks the tap came from the admin group).
+    const approvals = createApprovalHandlers({ client });
+    api.registerInteractiveHandler({
+      channel: "telegram",
+      namespace: APPROVAL_NAMESPACE,
+      handler: (ctx: unknown) => approvals.onTelegramTap(ctx as ApprovalTapCtx),
     });
     api.logger.info(`sunshine: tools registered against ${cfg.apiBaseUrl}`);
   },

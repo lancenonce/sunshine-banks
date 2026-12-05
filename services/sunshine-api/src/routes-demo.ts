@@ -3,6 +3,7 @@ import type { Market, MarketsFile } from "@sunshine/shared";
 import type { FastifyInstance } from "fastify";
 import type { AgreementBook } from "./agreements.js";
 import type { WeatherIndex } from "./performance.js";
+import type { QuoteStore } from "./quotes.js";
 import type { SiteStore } from "./sites.js";
 import type { TelemetryStore } from "./telemetry.js";
 
@@ -22,6 +23,7 @@ export interface DemoDeps {
   weather: WeatherIndex;
   agreements: AgreementBook;
   fx: Partial<Record<Market, number>>;
+  quotes?: QuoteStore;
 }
 
 export function demoEnabled(telemetry: TelemetryStore): boolean {
@@ -127,6 +129,28 @@ export function registerDemoRoutes(app: FastifyInstance, d: DemoDeps) {
       d.fx[market] = Math.round((localPerUsd ?? devaluedFx(base, currencyChange!)) * 100) / 100;
       const sites = d.sites.list().filter((s) => s.market === market).map((s) => s.siteId);
       return { market, base, now: d.fx[market], effect: preview(sites) };
+    },
+  );
+
+  // A fresh loan for a site: with 60-second months a 36-month loan is over in 36 minutes, so
+  // the stage demo needs to start one again. Deletes that site's loan history (demo only).
+  app.post<{ Body: { siteId: string } }>(
+    "/demo/new-loan",
+    { schema: { body: { type: "object", additionalProperties: false, required: ["siteId"], properties: { siteId: { type: "string", minLength: 1, maxLength: 60 } } } } },
+    async (req, reply) => {
+      const site = d.sites.get(req.body.siteId);
+      if (!site) return reply.code(404).send({ error: "unknown_site" });
+      d.agreements.removeForSite(site.siteId);
+      const quote = site.quoteId ? d.quotes?.get(site.quoteId) : undefined;
+      const a = d.agreements.open(site, quote);
+      const t = d.telemetry;
+      return {
+        agreementId: a.terms.agreementId,
+        tenorMonths: a.terms.tenorMonths,
+        installmentUsd: a.terms.installmentUsd,
+        apr: a.terms.apr,
+        startsInSec: Math.max(0, Math.round(a.terms.startEpoch * t.epochSeconds - t.nowSec())),
+      };
     },
   );
 

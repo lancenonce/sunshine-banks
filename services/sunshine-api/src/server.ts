@@ -21,6 +21,8 @@ import { TelemetryStore } from "./telemetry.js";
 import { registerWorkCardRoutes, WorkCardStore } from "./workcards.js";
 import { MemoryStore, registerMemoryRoutes } from "./memory.js";
 import { registerDemoRoutes } from "./routes-demo.js";
+import { ApprovalBook, registerApprovalRoutes } from "./approvals.js";
+import { TelegramNotifier, type Notifier } from "./telegram.js";
 
 export interface BuildOptions {
   env: ApiEnv;
@@ -31,6 +33,8 @@ export interface BuildOptions {
   now?: () => number;
   /** Billing-month length override; defaults to epochSeconds() (60 s demo, EPOCH_SECONDS env). */
   epochSeconds?: number;
+  /** Where approval messages go; defaults to Telegram with TG_BORROWER_TOKEN. */
+  notifier?: Notifier;
 }
 
 export interface AppState {
@@ -139,9 +143,12 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
   registerTelemetryRoutes(app, telemetry, commands, performanceNow);
   registerSiteRoutes(app, { sites, telemetry, quotes: state.quotes, commands, agreements });
   registerAgreementRoutes(app, agreements);
-  registerWorkCardRoutes(app, new WorkCardStore(db));
+  const cards = new WorkCardStore(db);
+  registerWorkCardRoutes(app, cards);
+  const notifier = opts.notifier ?? new TelegramNotifier(opts.env.telegramToken, (m) => app.log.warn(m));
+  registerApprovalRoutes(app, new ApprovalBook({ db, quotes: state.quotes, cards, notifier, adminChatId: opts.env.adminChatId }));
   registerMemoryRoutes(app, new MemoryStore(db));
-  registerDemoRoutes(app, { file, sites, telemetry, weather, agreements, fx });
+  registerDemoRoutes(app, { file, sites, telemetry, weather, agreements, fx, quotes: state.quotes });
   registerRemoteRoutes(app, {
     sites,
     telemetry,

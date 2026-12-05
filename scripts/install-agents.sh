@@ -16,3 +16,4 @@ install_agent() {
 }
 
 install_agent sunshine-borrower sunshine-borrower
+install_agent sunshine-investor sunshine-investor

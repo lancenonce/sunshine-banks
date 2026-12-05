@@ -107,6 +107,16 @@ export interface PoolReport {
   tranches: { note: string };
 }
 
+export interface Approval {
+  approvalId: string;
+  quoteId: string;
+  status: "pending" | "approved" | "rejected";
+  summary: string;
+  reasons: string[];
+  decidedBy?: string;
+  adminNotified: boolean;
+}
+
 export interface SwitchResult {
   queued: true;
   appliance: string;
@@ -237,6 +247,15 @@ export class SunshineClient {
 
   forgetMe(requester: string, signal?: AbortSignal) {
     return this.request<{ forgotten: true; versions: number; cards: number }>("DELETE", "/me/memory", undefined, signal, requester);
+  }
+
+  // Approvals: the borrower accepts their own quote; only the admin group's tap decides.
+  acceptQuote(requester: string, quoteId: string, signal?: AbortSignal) {
+    return this.request<Approval>("POST", `/me/quotes/${encodeURIComponent(quoteId)}/accept`, undefined, signal, requester);
+  }
+
+  decideApproval(approvalId: string, decision: "approve" | "reject", tap: { chatId: string; senderId: string }, signal?: AbortSignal) {
+    return this.request<Approval>("POST", `/approvals/${encodeURIComponent(approvalId)}/decide`, { decision, ...tap }, signal);
   }
 
   // Write actions (optional tools). The API answers 501 until the chain lands (step 3.6).
