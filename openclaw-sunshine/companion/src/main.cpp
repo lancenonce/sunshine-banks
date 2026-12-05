@@ -644,6 +644,25 @@ static int hitSlot(int x, int y) {
   return -1;
 }
 
+// ---------- screen rotation ----------
+
+static uint8_t screenRot = DISPLAY_ROTATION;
+
+/** Apply a rotation, always ending up wide: the UI is a 320×240 landscape layout. */
+static void applyRotation(uint8_t r) {
+  M5.Display.setRotation(r & 3);
+  if (M5.Display.width() < M5.Display.height()) M5.Display.setRotation((r + 1) & 3);
+  screenRot = M5.Display.getRotation();
+  M5.Display.fillScreen(C_BG);  // the border around the zoomed UI
+}
+
+/** Hold on the header: turn the picture 180° (for a device that's upside down in its stand). */
+static void flipScreen() {
+  applyRotation(screenRot + 2);
+  prefs.putUChar("rot", screenRot);
+  Serial.printf("[sunshine] screen rotation %d, %dx%d\n", screenRot, (int)M5.Display.width(), (int)M5.Display.height());
+}
+
 // ---------- setup / loop ----------
 
 void setup() {
@@ -652,16 +671,15 @@ void setup() {
   M5.begin(cfg);
   M5.Speaker.setVolume(140);  // switch clicks: audible, not shrill
   Serial.begin(115200);
-  M5.Display.setRotation(1);
   canvas.setPsram(true);
   canvas.createSprite(UI_LAYOUT_W, UI_LAYOUT_H);
-  M5.Display.fillScreen(C_BG);  // the border around the zoomed-out UI
 
   // Factory MAC from eFuse: stable, and available with Wi-Fi off.
   uint64_t mac = ESP.getEfuseMac();
   snprintf(deviceId, sizeof(deviceId), "cores3-%02x%02x%02x", (uint8_t)(mac >> 24), (uint8_t)(mac >> 32), (uint8_t)(mac >> 40));
 
   prefs.begin("sunshine", false);
+  applyRotation(prefs.getUChar("rot", DISPLAY_ROTATION));
   luxFull = prefs.getFloat("luxFull", LUX_FULL_DEFAULT);
   luxFullAls = prefs.getFloat("luxFullAls", LUX_FULL_DEFAULT);
   dialMode = prefs.getBool("dial", false);
@@ -681,10 +699,10 @@ void setup() {
   dlightOk = findDlight();
   if (!dlightOk) scanPortA();
   alsOk = alsStart();
-  Serial.printf("[sunshine] %s light source: %s, full sun %.0f lux, screen %dx%d\n", deviceId,
+  Serial.printf("[sunshine] %s light source: %s, full sun %.0f lux, screen %dx%d rotation %d\n", deviceId,
                 dialMode ? "sun dial (G" STR(POT_PIN) ")" : dlightOk ? "DLight" : alsOk ? "built-in sensor" : "NONE",
                 panelOk() ? fullLux() : 0.0f,
-                (int)M5.Display.width(), (int)M5.Display.height());
+                (int)M5.Display.width(), (int)M5.Display.height(), screenRot);
 
   draw();
 }
@@ -699,7 +717,10 @@ void loop() {
   // Before the bridge sends a site, a hold anywhere starts the pin finder (no bridge needed).
   if (!site.loaded) {
     auto t = M5.Touch.getDetail();
-    if (t.wasHold()) startPinFinder(now);
+    int lx, ly;
+    toLayout(t.x, t.y, lx, ly);
+    if (t.wasHold() && ly < 36 && !finderUntil) flipScreen();  // hold the top strip: flip 180°
+    else if (t.wasHold()) startPinFinder(now);
     else if (t.wasClicked() && finderUntil) stopPinFinder();
   }
   // Say hello until the bridge sends the site down.
@@ -713,7 +734,10 @@ void loop() {
     int lx, ly;
     toLayout(t.x, t.y, lx, ly);
     bool onSolar = hitSlot(lx, ly) < 0 && ly >= 36 && ly < 90 && lx < 200;
-    if (t.wasHold() && hitSlot(lx, ly) == 5) {
+    if (t.wasHold() && ly < 36 && !finderUntil) {
+      flipScreen();  // hold the header bar: flip 180°
+      showToast("Screen flipped");
+    } else if (t.wasHold() && hitSlot(lx, ly) == 5) {
       calibrateSun();
     } else if (t.wasHold() && onSolar) {
       startPinFinder(now);

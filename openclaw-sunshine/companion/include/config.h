@@ -42,6 +42,10 @@
 // lower zooms out (smaller, with a border). Scale also adapts if the screen isn't 320×240.
 #define UI_LAYOUT_W 320
 #define UI_LAYOUT_H 240
+// Screen rotation, 0–3 (each step turns the picture 90° clockwise). 1 came out turned 90°
+// clockwise on our CoreS3, so 0. The firmware always picks a wide (landscape) rotation; if the
+// picture is upside down, press and hold the header bar to flip it 180° (remembered).
+#define DISPLAY_ROTATION 0
 #define UI_ZOOM 0.9f
 // Until the USB bridge sends the site, say hello this often.
 #define HELLO_INTERVAL_MS 1000

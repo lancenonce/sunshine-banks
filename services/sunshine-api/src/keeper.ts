@@ -111,8 +111,9 @@ export class Keeper {
       loan = await c.loan(rec.loanId);
     }
 
-    // The deposit just made it active: line the API's agreement up with the chain.
-    if (loan.status >= ACTIVE && rec.alignedStart !== Number(loan.startEpoch)) {
+    // Active on chain: keep the API's agreement for the site lined up with it (no-op when it is;
+    // re-aligns after `demo new-loan` or anything else re-opened the site's agreement).
+    if (loan.status >= ACTIVE) {
       this.align(rec, Number(loan.startEpoch));
       rec.alignedStart = Number(loan.startEpoch);
     }
