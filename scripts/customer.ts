@@ -214,6 +214,10 @@ switch (cmd) {
     await (await import("./chain-cli.js")).status();
     break;
   }
+  case "balances": {
+    await (await import("./chain-cli.js")).balances();
+    break;
+  }
   case "pay": {
     const [, , amount] = positionals;
     await (await import("./chain-cli.js")).pay(Number(need(arg, "loan number")), amount !== undefined ? Number(amount) : undefined, Number(values.from));

@@ -102,9 +102,15 @@ describe("borrower loan tools: own system only", () => {
     expect(agreementText({ ...agreement, onChain: { ...base, status: "awaiting deposit", depositPaidUsd: 100 } })).toContain(
       `On chain: agreement #1 is waiting for the deposit: $100.00 of $290.00 received. Pay to ${box}.`,
     );
-    expect(agreementText({ ...agreement, onChain: { ...base, status: "delinquent", overdueUsd: 41.2, paidTotalUsd: 331.5 } })).toContain(
-      `On chain: agreement #1 is delinquent. Paid so far $331.50; principal still owed $1,160.00; overdue $41.20. Payments go to ${box}.`,
+    expect(agreementText({ ...agreement, onChain: { ...base, status: "delinquent", depositPaidUsd: 290, overdueUsd: 41.2, paidTotalUsd: 331.5 } })).toContain(
+      `On chain: agreement #1 is delinquent. Deposit of $290.00 RECEIVED. Monthly payments received so far $331.50; principal still owed $1,160.00; overdue $41.20. Payments go to ${box}.`,
     );
+  });
+
+  it("says where the team review stands, and asks for the wallet once approved", () => {
+    expect(agreementText({ ...agreement, review: { quoteId: "Q-1", status: "approved" } })).toMatch(/quote Q-1 is APPROVED\. Next step: they send their public wallet address/);
+    expect(agreementText({ ...agreement, review: { quoteId: "Q-1", status: "pending" } })).toMatch(/still with the team/);
+    expect(agreementText({ ...agreement, review: { quoteId: "Q-1", status: "rejected" } })).toMatch(/was not approved/);
   });
 });
 

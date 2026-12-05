@@ -43,12 +43,19 @@ export function agreementText(a: MyAgreement): string {
   if (review?.ratchet) lines.push(`Latest rate review (month ${review.k}): ${review.ratchet.summary}`);
   if (s.maintenanceTickets.length) lines.push(`Maintenance requested from the installer after months ${s.maintenanceTickets.join(", ")}; this never raises the payment.`);
   const c = a.onChain;
+  const r = a.review;
+  if (r) {
+    if (r.status === "approved" && !c) lines.push(`Team review: quote ${r.quoteId} is APPROVED. Next step: they send their public wallet address (0x…), then call sunshine_create_agreement to put it on chain.`);
+    else if (r.status === "approved") lines.push(`Team review: quote ${r.quoteId} is approved.`);
+    else if (r.status === "pending") lines.push(`Team review: quote ${r.quoteId} is still with the team. Nothing to do until they decide.`);
+    else lines.push(`Team review: quote ${r.quoteId} was not approved.`);
+  }
   if (c) {
     const usd = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     lines.push(
       c.status === "awaiting deposit"
         ? `On chain: agreement #${c.loanId} is waiting for the deposit: ${usd(c.depositPaidUsd)} of ${usd(c.depositUsd)} received. Pay to ${c.payBox}.`
-        : `On chain: agreement #${c.loanId} is ${c.status}. Paid so far ${usd(c.paidTotalUsd)}; principal still owed ${usd(c.owedUsd)}${c.overdueUsd > 0 ? `; overdue ${usd(c.overdueUsd)}` : ""}${c.paidAheadUsd > 0 ? `; paid ahead ${usd(c.paidAheadUsd)}` : ""}. Payments go to ${c.payBox}.`,
+        : `On chain: agreement #${c.loanId} is ${c.status}. Deposit of ${usd(c.depositPaidUsd)} RECEIVED. Monthly payments received so far ${usd(c.paidTotalUsd)}; principal still owed ${usd(c.owedUsd)}${c.overdueUsd > 0 ? `; overdue ${usd(c.overdueUsd)}` : ""}${c.paidAheadUsd > 0 ? `; paid ahead ${usd(c.paidAheadUsd)}` : ""}. Payments go to ${c.payBox}.`,
     );
   }
   lines.push("", "Relay these figures exactly. In this demo one month lasts one minute.");

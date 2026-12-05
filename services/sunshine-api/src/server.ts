@@ -185,6 +185,11 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
     apiTokenConfigured: !!opts.env.apiToken,
     agreements,
     performance: performanceNow,
+    review: (key) => {
+      const mine = approvals.list(key);
+      const a = mine.find((x) => x.status === "approved") ?? mine[0];
+      return a ? { quoteId: a.quoteId, status: a.status } : undefined;
+    },
     onChain: chain
       ? async (key) => {
           const row = db.prepare("SELECT body FROM chain_loans WHERE requester = ? ORDER BY created_at DESC LIMIT 1").get(key) as { body: string } | undefined;

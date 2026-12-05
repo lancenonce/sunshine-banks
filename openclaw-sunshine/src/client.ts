@@ -75,6 +75,8 @@ export interface OnChainLoan {
 export interface MyAgreement {
   /** The on-chain loan for this chat, when there is one (step 3.7). */
   onChain?: OnChainLoan;
+  /** The team's decision on the latest accepted quote. */
+  review?: { quoteId: string; status: "pending" | "approved" | "rejected" | string };
   agreement: {
     agreementId: string;
     customerName: string;

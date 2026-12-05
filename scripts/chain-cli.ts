@@ -90,6 +90,28 @@ export async function invest(amountUsd: number) {
   await status();
 }
 
+/** mUSDC and sSUN held by every demo wallet, the supplier and the pool. */
+export async function balances() {
+  const c = load();
+  const pool = { address: c.d.contracts.pool, abi: sunshinePoolAbi } as const;
+  const musdc = (who: Address) => c.pub.readContract({ address: c.d.contracts.usdc, abi: mockUSDCAbi, functionName: "balanceOf", args: [who] }) as Promise<bigint>;
+  const ssun = (who: Address) => c.pub.readContract({ ...pool, functionName: "balanceOf", args: [who] }) as Promise<bigint>;
+  const d = c.d as Deployment & { accounts: Deployment["accounts"] & { supplier?: Address; seed?: Address } };
+  const rows: Array<[string, Address]> = [
+    ["investor  #3", d.accounts.investor],
+    ...d.accounts.borrowers.map((a, i) => [`borrower  #${5 + i}`, a] as [string, Address]),
+    ...(d.accounts.supplier ? [["supplier  #8", d.accounts.supplier] as [string, Address]] : []),
+    ...(d.accounts.seed ? [["seed      #9", d.accounts.seed] as [string, Address]] : []),
+  ];
+  for (const [label, who] of rows) {
+    const [m, s] = await Promise.all([musdc(who), ssun(who)]);
+    console.log(`${label}  ${who}  ${usd(m).padStart(12)} mUSDC${s > 0n ? `  ${usd(s)} in sSUN` : ""}`);
+  }
+  const nav = (await c.pub.readContract({ ...pool, functionName: "totalAssets" })) as bigint;
+  const cash = (await c.pub.readContract({ ...pool, functionName: "cash" })) as bigint;
+  console.log(`pool vault        ${c.d.contracts.pool}  ${usd(cash).padStart(12)} mUSDC cash · value ${usd(nav)} · lent ${usd(nav - cash)}`);
+}
+
 export async function status() {
   const c = load();
   const pool = { address: c.d.contracts.pool, abi: sunshinePoolAbi } as const;

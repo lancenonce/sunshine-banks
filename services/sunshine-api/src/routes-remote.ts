@@ -18,6 +18,8 @@ export interface RemoteDeps {
   performance?: (site: SiteInfo) => MonthPerformance;
   /** The requester's latest on-chain loan, if the chain is running (step 3.7). */
   onChain?: (requesterKey: string) => Promise<OnChainLoan | undefined>;
+  /** The team's decision on the requester's latest accepted quote. */
+  review?: (requesterKey: string) => { quoteId: string; status: string } | undefined;
 }
 
 export interface OnChainLoan {
@@ -165,7 +167,8 @@ export function registerRemoteRoutes(app: FastifyInstance, deps: RemoteDeps) {
     const status = a && deps.agreements?.status(a.terms.agreementId);
     if (!status) return reply.code(404).send({ error: "no_agreement", message: "There's no loan agreement on this system yet." });
     const onChain = await deps.onChain?.(requesterKey(who)).catch(() => undefined);
-    return { ...status, history: status.history.slice(-6), ...(onChain ? { onChain } : {}) };
+    const review = deps.review?.(requesterKey(who));
+    return { ...status, history: status.history.slice(-6), ...(onChain ? { onChain } : {}), ...(review ? { review } : {}) };
   });
 
   // Admin (API token): switch any site's appliance, e.g. `pnpm customer switch abuja-001 ac on`.
