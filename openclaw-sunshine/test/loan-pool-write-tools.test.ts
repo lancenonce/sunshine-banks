@@ -93,6 +93,18 @@ describe("borrower loan tools: own system only", () => {
     expect(text).toContain("This month so far: 123,780 ₦ due. cloudy month (W 0.70): payment floored at 80% of I.");
     expect(text).toMatch(/Weather balance: ₦31,245 carried from cloudy months/);
     expect(text).toMatch(/Latest rate review \(month 3\)/);
+    expect(text).not.toContain("On chain");
+  });
+
+  it("add the on-chain loan when there is one", () => {
+    const box = "0x" + "ab".repeat(20);
+    const base = { loanId: 1, payBox: box, depositUsd: 290, depositPaidUsd: 0, owedUsd: 1160, overdueUsd: 0, paidAheadUsd: 0, paidTotalUsd: 0 };
+    expect(agreementText({ ...agreement, onChain: { ...base, status: "awaiting deposit", depositPaidUsd: 100 } })).toContain(
+      `On chain: agreement #1 is waiting for the deposit: $100.00 of $290.00 received. Pay to ${box}.`,
+    );
+    expect(agreementText({ ...agreement, onChain: { ...base, status: "delinquent", overdueUsd: 41.2, paidTotalUsd: 331.5 } })).toContain(
+      `On chain: agreement #1 is delinquent. Paid so far $331.50; principal still owed $1,160.00; overdue $41.20. Payments go to ${box}.`,
+    );
   });
 });
 

@@ -207,10 +207,11 @@ export class AgreementBook {
   }
 
   /** Open an agreement for a newly booked site (idempotent: one per site). */
-  open(site: SiteInfo, quote?: StoredQuote): Agreement {
+  open(site: SiteInfo, quote?: StoredQuote, startEpoch?: number): Agreement {
     const existing = this.forSite(site.siteId);
     if (existing) return existing;
-    const start = this.d.telemetry.currentEpoch() + 1;
+    // The keeper passes the on-chain loan's first month so both books bill the same months.
+    const start = startEpoch ?? this.d.telemetry.currentEpoch() + 1;
     const id = this.nextId(site.siteId);
     const terms = quote ? termsFromQuote(site, quote, start, id) : termsFromSite(this.d.file, site, start, id);
     const state = initialState(terms);
@@ -259,6 +260,11 @@ export class AgreementBook {
       .prepare("SELECT body FROM agreement_epochs WHERE agreement_id = ? ORDER BY k DESC LIMIT ?")
       .all(agreementId, limit) as Array<{ body: string }>;
     return rows.map((r) => JSON.parse(r.body) as AgreementMonth).reverse();
+  }
+
+  /** Months an agreement may run past its tenor to make up cloudy-month relief. */
+  maxExtensionMonths(): number {
+    return this.d.file.global.weatherFlex.maxExtensionMonths;
   }
 
   /** Close every finished month of every agreement. Safe to call often. */

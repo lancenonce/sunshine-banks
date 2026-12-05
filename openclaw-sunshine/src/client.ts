@@ -54,7 +54,21 @@ interface FxView {
 }
 
 /** The requester's own loan (GET /me/agreement). */
+export interface OnChainLoan {
+  loanId: number;
+  status: string;
+  payBox: string;
+  depositUsd: number;
+  depositPaidUsd: number;
+  owedUsd: number;
+  overdueUsd: number;
+  paidAheadUsd: number;
+  paidTotalUsd: number;
+}
+
 export interface MyAgreement {
+  /** The on-chain loan for this chat, when there is one (step 3.7). */
+  onChain?: OnChainLoan;
   agreement: {
     agreementId: string;
     customerName: string;

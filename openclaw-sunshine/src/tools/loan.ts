@@ -42,6 +42,15 @@ export function agreementText(a: MyAgreement): string {
   const review = [...a.history].reverse().find((m) => m.ratchet);
   if (review?.ratchet) lines.push(`Latest rate review (month ${review.k}): ${review.ratchet.summary}`);
   if (s.maintenanceTickets.length) lines.push(`Maintenance requested from the installer after months ${s.maintenanceTickets.join(", ")}; this never raises the payment.`);
+  const c = a.onChain;
+  if (c) {
+    const usd = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    lines.push(
+      c.status === "awaiting deposit"
+        ? `On chain: agreement #${c.loanId} is waiting for the deposit: ${usd(c.depositPaidUsd)} of ${usd(c.depositUsd)} received. Pay to ${c.payBox}.`
+        : `On chain: agreement #${c.loanId} is ${c.status}. Paid so far ${usd(c.paidTotalUsd)}; principal still owed ${usd(c.owedUsd)}${c.overdueUsd > 0 ? `; overdue ${usd(c.overdueUsd)}` : ""}${c.paidAheadUsd > 0 ? `; paid ahead ${usd(c.paidAheadUsd)}` : ""}. Payments go to ${c.payBox}.`,
+    );
+  }
   lines.push("", "Relay these figures exactly. In this demo one month lasts one minute.");
   return lines.join("\n");
 }

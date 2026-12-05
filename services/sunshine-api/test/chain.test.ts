@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { Chain, bytes32Of } from "../src/chain.js";
+import { createWalletClient, http, type Address } from "viem";
+import { mnemonicToAccount } from "viem/accounts";
+import { foundry } from "viem/chains";
+import { mockUSDCAbi } from "@sunshine/shared";
+import { ANVIL_MNEMONIC, Chain, bytes32Of } from "../src/chain.js";
 import { buildServer } from "../src/server.js";
 import { MemoryNotifier } from "../src/telegram.js";
 
@@ -58,12 +62,32 @@ afterAll(() => {
   rmSync(join(CONTRACTS, OUT), { force: true });
 });
 
+/** API clock = wall clock + offset; advance() moves Anvil's block time by the same amount. */
+let offset = 0;
+const nowSec = () => Date.now() / 1000 + offset;
+async function rpc(method: string, params: unknown[] = []) {
+  await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+}
+async function advance(sec: number) {
+  offset += sec;
+  await rpc("evm_increaseTime", [Math.ceil(sec)]);
+  await rpc("evm_mine");
+}
+/** Send mUSDC from Anvil #5 (the demo borrower) to an address. */
+async function payFromBorrower(to: Address, amount6: bigint) {
+  const w = createWalletClient({ account: mnemonicToAccount(ANVIL_MNEMONIC, { addressIndex: 5 }), chain: { ...foundry, id: 31337 }, transport: http(RPC) });
+  const hash = await w.writeContract({ address: chain.d.contracts.usdc, abi: mockUSDCAbi, functionName: "transfer", args: [to, amount6] });
+  await chain.pub.waitForTransactionReceipt({ hash });
+}
+
 async function setup(withChain = true) {
   const notifier = new MemoryNotifier();
-  const { app } = await buildServer({
+  const { app, keeper } = await buildServer({
     env: { port: 0, host: "127.0.0.1", apiToken: "t", dataDir: mkdtempSync(join(tmpdir(), "sunshine-chain-")), offline: true, adminChatId: ADMIN },
     notifier,
     chain: withChain ? chain : null,
+    now: nowSec,
+    keeperIntervalMs: 0,
   });
   await app.ready();
   const quote = (
@@ -81,7 +105,7 @@ async function setup(withChain = true) {
     await app.inject({ method: "POST", url: `/approvals/${a.approvalId}/decide`, headers: auth, payload: { decision: "approve", chatId: ADMIN, senderId: "777" } });
     return a;
   };
-  return { app, notifier, quote, sign, acceptAndApprove };
+  return { app, keeper, notifier, quote, sign, acceptAndApprove };
 }
 
 describe.skipIf(!hasFoundry)("on-chain agreements and pool admission (step 3.6)", () => {
@@ -146,6 +170,80 @@ describe.skipIf(!hasFoundry)("on-chain agreements and pool admission (step 3.6)"
     const r = await s.sign();
     expect(r.statusCode).toBe(503);
     expect(r.json().message).toMatch(/test chain isn't running[\s\S]*Nothing was taken/);
+  });
+
+  it("keeper: deposit books and activates, ended months get their due, payments and lateness reach the borrower", async () => {
+    const s = await setup();
+    await s.acceptAndApprove();
+    const rec = (await s.sign()).json();
+    const k = s.keeper!;
+    expect((await k.tick()).settled).toEqual([]); // nothing paid yet
+
+    await payFromBorrower(rec.payBox, BigInt(rec.depositUsd6));
+    const r1 = await k.tick();
+    expect(r1.settled).toEqual([rec.loanId]);
+    expect(r1.told[0]).toMatch(new RegExp(`^✅ Deposit received for agreement #${rec.loanId}\\. Your solar loan is active`));
+    expect(s.notifier.sent.at(-1)!.chatId).toBe("1001");
+    let loan = await chain.loan(rec.loanId);
+    expect(loan.status).toBe(2);
+
+    // Month 1 ends: its due goes on chain (no metered site here: the instalment at typical weather).
+    const t = await chain.terms(rec.loanId);
+    await advance((Number(loan.startEpoch) + 1) * chain.d.epochSeconds - nowSec() + 1);
+    const r2 = await k.tick();
+    expect(r2.posted).toHaveLength(1);
+    expect(r2.posted[0]).toMatchObject({ loanId: rec.loanId, epoch: Number(loan.startEpoch), W: 1 });
+    expect(r2.posted[0]!.dueUsd).toBeCloseTo(Number(t.installmentUsd6) / 1e6, 6);
+    expect((await chain.loan(rec.loanId)).arrears).toBe(t.installmentUsd6);
+    expect((await k.tick()).posted).toEqual([]); // once only
+
+    await payFromBorrower(rec.payBox, t.installmentUsd6);
+    const r3 = await k.tick();
+    expect(r3.told[0]).toMatch(/^✅ Payment of \$[\d.,]+ received for agreement #\d+\. Still owed: \$/);
+    loan = await chain.loan(rec.loanId);
+    expect(loan.arrears).toBe(0n);
+
+    // Two months unpaid: both dues posted, the loan is late, the borrower hears once.
+    await advance(2 * chain.d.epochSeconds);
+    const r4 = await k.tick();
+    expect(r4.posted).toHaveLength(2);
+    expect((await chain.loan(rec.loanId)).status).toBe(3);
+    expect(r4.told.join("\n")).toMatch(/is overdue: \$/);
+    expect((await k.tick()).told).toEqual([]);
+  });
+
+  it("keeper on a metered site: the site's agreement moves to the quote's terms and the engine's due is posted", async () => {
+    const s = await setup();
+    // A real site, linked to this chat (as `pnpm customer add` + link code do).
+    const site = (await s.app.inject({ method: "POST", url: "/sites", headers: auth, payload: { customerName: "Ada", city: "abuja", kwp: 2, batteryKwh: 5 } })).json().site;
+    const { code } = (await s.app.inject({ method: "POST", url: `/sites/${site.siteId}/link-code`, headers: auth })).json();
+    expect((await s.app.inject({ method: "POST", url: "/me/link", headers: as(ME), payload: { code } })).statusCode).toBe(200);
+
+    await s.acceptAndApprove();
+    const rec = (await s.sign()).json();
+    expect(rec.siteId).toBe(site.siteId);
+    await payFromBorrower(rec.payBox, BigInt(rec.depositUsd6));
+    await s.keeper!.tick();
+    const loan = await chain.loan(rec.loanId);
+    const ag = (await s.app.inject({ method: "GET", url: `/agreements/AG-${site.siteId}`, headers: auth })).json();
+    expect(ag.agreement.quoteId).toBe(s.quote.quoteId);
+    expect(ag.agreement.startEpoch).toBe(Number(loan.startEpoch));
+
+    // Month 1 ends with a demo cloudy W: the engine's 80% due is what goes on chain.
+    await s.app.inject({ method: "POST", url: "/demo/weather", headers: auth, payload: { W: 0.7, siteId: site.siteId } });
+    await advance((Number(loan.startEpoch) + 1) * chain.d.epochSeconds - nowSec() + 1);
+    const r = await s.keeper!.tick();
+    expect(r.posted).toHaveLength(1);
+    expect(r.posted[0]!.W).toBe(0.7);
+    expect(r.posted[0]!.source).toMatch(/^engine \(demo: set by the operator/);
+    const month1 = (await s.app.inject({ method: "GET", url: `/agreements/AG-${site.siteId}`, headers: auth })).json().history[0];
+    expect(r.posted[0]!.dueUsd).toBeCloseTo(month1.due.dueUsd, 6);
+    expect((await chain.loan(rec.loanId)).arrears).toBe(BigInt(Math.round(month1.due.dueUsd * 1e6)));
+
+    // What the bot's "what do I owe?" tool sees.
+    const mine = (await s.app.inject({ method: "GET", url: "/me/agreement", headers: as(ME) })).json();
+    expect(mine.onChain).toMatchObject({ loanId: rec.loanId, status: "active", payBox: rec.payBox });
+    expect(mine.onChain.overdueUsd).toBeCloseTo(month1.due.dueUsd, 6);
   });
 
   it("site ids fit in bytes32 as text", () => {

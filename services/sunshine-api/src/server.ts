@@ -23,6 +23,9 @@ import { MemoryStore, registerMemoryRoutes } from "./memory.js";
 import { registerDemoRoutes } from "./routes-demo.js";
 import { Chain } from "./chain.js";
 import { registerChainRoutes } from "./routes-chain.js";
+import { Keeper, LOAN_STATUS } from "./keeper.js";
+import { fromUsd6 } from "./chain.js";
+import type { ChainLoanRecord } from "./routes-chain.js";
 import { ApprovalBook, registerApprovalRoutes } from "./approvals.js";
 import { TelegramNotifier, type Notifier } from "./telegram.js";
 
@@ -39,6 +42,8 @@ export interface BuildOptions {
   notifier?: Notifier;
   /** Chain access: a Chain, null for none (tests), or omitted to load from env. */
   chain?: Chain | null;
+  /** Keeper pass interval; 0 = don't schedule (tests call keeper.tick()). Default 5 s. */
+  keeperIntervalMs?: number;
 }
 
 export interface AppState {
@@ -54,7 +59,7 @@ export interface AppState {
   fx: Partial<Record<Market, number>>;
 }
 
-export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyInstance; state: AppState }> {
+export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyInstance; state: AppState; keeper?: Keeper }> {
   const app = Fastify({ logger: opts.logger ?? false });
   const file = opts.file ?? loadMarkets();
   const sites = new SiteStore(file, join(opts.env.dataDir, "sites.json"));
@@ -158,6 +163,14 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
       : Chain.fromEnv({ rpcUrl: opts.env.rpcUrl ?? "http://127.0.0.1:8545", deploymentFile: opts.env.deploymentFile, keys: opts.env.chainKeys });
   if (chain) app.log.info(`chain: ${chain.d.contracts.policyGuard} on chain ${chain.d.chainId}`);
   registerChainRoutes(app, { db, chain, quotes: state.quotes, cards, approvals, sites, notifier, adminChatId: opts.env.adminChatId });
+  const keeper = chain
+    ? new Keeper({ db, chain, agreements, sites, quotes: state.quotes, notifier, now: () => telemetry.nowSec(), log: (m) => app.log.info(m) })
+    : undefined;
+  const keeperMs = opts.keeperIntervalMs ?? 5_000;
+  if (keeper && keeperMs > 0) {
+    const t = setInterval(() => void keeper.tick(), keeperMs);
+    app.addHook("onClose", async () => clearInterval(t));
+  }
   registerMemoryRoutes(app, new MemoryStore(db));
   registerDemoRoutes(app, { file, sites, telemetry, weather, agreements, fx, quotes: state.quotes });
   registerRemoteRoutes(app, {
@@ -168,8 +181,28 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
     apiTokenConfigured: !!opts.env.apiToken,
     agreements,
     performance: performanceNow,
+    onChain: chain
+      ? async (key) => {
+          const row = db.prepare("SELECT body FROM chain_loans WHERE requester = ? ORDER BY created_at DESC LIMIT 1").get(key) as { body: string } | undefined;
+          if (!row) return undefined;
+          const rec = JSON.parse(row.body) as ChainLoanRecord;
+          const l = await chain.loan(rec.loanId);
+          if (l.status === 0) return undefined;
+          return {
+            loanId: rec.loanId,
+            status: LOAN_STATUS[l.status] ?? "unknown",
+            payBox: rec.payBox,
+            depositUsd: rec.depositUsd,
+            depositPaidUsd: fromUsd6(l.depositPaid),
+            owedUsd: fromUsd6(l.outstanding),
+            overdueUsd: fromUsd6(l.arrears),
+            paidAheadUsd: fromUsd6(l.credit),
+            paidTotalUsd: fromUsd6(l.paidTotal),
+          };
+        }
+      : undefined,
   });
   registerDashboardRoutes(app);
 
-  return { app, state };
+  return { app, state, keeper };
 }

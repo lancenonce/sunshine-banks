@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { controllableAppliances, findAppliance } from "@sunshine/shared";
 import type { AgreementBook } from "./agreements.js";
 import type { MonthPerformance } from "./performance.js";
-import { type CommandQueue, type LinkCodes, parseRequester, type Requester } from "./remote.js";
+import { type CommandQueue, type LinkCodes, parseRequester, type Requester, requesterKey } from "./remote.js";
 import { publicSite, type SiteInfo, type SiteStore } from "./sites.js";
 import type { TelemetryStore } from "./telemetry.js";
 
@@ -16,6 +16,20 @@ export interface RemoteDeps {
   agreements?: AgreementBook;
   /** This month's W, PR and self-consumption for a site. */
   performance?: (site: SiteInfo) => MonthPerformance;
+  /** The requester's latest on-chain loan, if the chain is running (step 3.7). */
+  onChain?: (requesterKey: string) => Promise<OnChainLoan | undefined>;
+}
+
+export interface OnChainLoan {
+  loanId: number;
+  status: string;
+  payBox: string;
+  depositUsd: number;
+  depositPaidUsd: number;
+  owedUsd: number;
+  overdueUsd: number;
+  paidAheadUsd: number;
+  paidTotalUsd: number;
 }
 
 const NOT_LINKED =
@@ -150,7 +164,8 @@ export function registerRemoteRoutes(app: FastifyInstance, deps: RemoteDeps) {
     const a = deps.agreements?.forSite(site.siteId);
     const status = a && deps.agreements?.status(a.terms.agreementId);
     if (!status) return reply.code(404).send({ error: "no_agreement", message: "There's no loan agreement on this system yet." });
-    return { ...status, history: status.history.slice(-6) };
+    const onChain = await deps.onChain?.(requesterKey(who)).catch(() => undefined);
+    return { ...status, history: status.history.slice(-6), ...(onChain ? { onChain } : {}) };
   });
 
   // Admin (API token): switch any site's appliance, e.g. `pnpm customer switch abuja-001 ac on`.

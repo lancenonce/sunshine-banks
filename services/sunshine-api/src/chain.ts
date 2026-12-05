@@ -16,7 +16,7 @@ import {
 } from "viem";
 import { mnemonicToAccount, privateKeyToAccount, type HDAccount, type PrivateKeyAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
-import { agreementBookAbi, decisionLogAbi, policyGuardAbi, sunshinePoolAbi } from "@sunshine/shared";
+import { agreementBookAbi, decisionLogAbi, mockUSDCAbi, policyGuardAbi, sunshinePoolAbi } from "@sunshine/shared";
 
 /**
  * The API's side of the contracts (step 3.6). Three keys, three jobs: AGENT proposes and records
@@ -232,6 +232,42 @@ export class Chain {
     });
   }
 
+  /** USDC waiting at an address (a loan's payment box). */
+  async balanceOf(who: Address): Promise<bigint> {
+    return (await this.pub.readContract({ address: this.d.contracts.usdc, abi: mockUSDCAbi, functionName: "balanceOf", args: [who] })) as bigint;
+  }
+
+  async terms(id: number) {
+    return (await this.pub.readContract({ address: this.d.contracts.agreementBook, abi: agreementBookAbi, functionName: "terms", args: [BigInt(id)] })) as {
+      installmentUsd6: bigint;
+      aprBps: number;
+      tenorEpochs: number;
+    };
+  }
+
+  /** Book what arrived at the loan's payment address (permissionless; sent from the oracle key). */
+  settle(id: number): Promise<Hex> {
+    return this.serial(async () => {
+      try {
+        return (await this.send("oracle", { address: this.d.contracts.agreementBook, abi: agreementBookAbi, functionName: "settle", args: [BigInt(id)] })).hash;
+      } catch (e) {
+        throw explain(e);
+      }
+    });
+  }
+
+  /** Post an ended month's due as the pricing engine computed it, with the weather index it used. */
+  postDue(id: number, epoch: number, dueUsd: number, W: number, weatherBalanceUsd: number): Promise<Hex> {
+    return this.serial(async () => {
+      try {
+        const args = [BigInt(id), BigInt(epoch), usd6(dueUsd), Math.round(W * 10_000), usd6(Math.max(0, weatherBalanceUsd))] as const;
+        return (await this.send("oracle", { address: this.d.contracts.agreementBook, abi: agreementBookAbi, functionName: "postDue", args })).hash;
+      } catch (e) {
+        throw explain(e);
+      }
+    });
+  }
+
   /** A loan as the book holds it (status 0 = no such loan). Amounts in USDC 6 dp. */
   async loan(id: number) {
     return (await this.pub.readContract({ address: this.d.contracts.agreementBook, abi: agreementBookAbi, functionName: "loan", args: [BigInt(id)] })) as {
@@ -242,6 +278,7 @@ export class Chain {
       nextDueEpoch: bigint;
       depositPaid: bigint;
       outstanding: bigint;
+      interestDue: bigint;
       arrears: bigint;
       credit: bigint;
       paidTotal: bigint;
