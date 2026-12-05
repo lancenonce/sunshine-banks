@@ -19,6 +19,8 @@ import { registerTelemetryRoutes } from "./routes-telemetry.js";
 import { SiteStore, type SiteInfo } from "./sites.js";
 import { TelemetryStore } from "./telemetry.js";
 import { registerWorkCardRoutes, WorkCardStore } from "./workcards.js";
+import { MemoryStore, registerMemoryRoutes } from "./memory.js";
+import { registerDemoRoutes } from "./routes-demo.js";
 
 export interface BuildOptions {
   env: ApiEnv;
@@ -138,6 +140,8 @@ export async function buildServer(opts: BuildOptions): Promise<{ app: FastifyIns
   registerSiteRoutes(app, { sites, telemetry, quotes: state.quotes, commands, agreements });
   registerAgreementRoutes(app, agreements);
   registerWorkCardRoutes(app, new WorkCardStore(db));
+  registerMemoryRoutes(app, new MemoryStore(db));
+  registerDemoRoutes(app, { file, sites, telemetry, weather, agreements, fx });
   registerRemoteRoutes(app, {
     sites,
     telemetry,

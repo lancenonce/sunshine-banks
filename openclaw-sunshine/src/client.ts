@@ -3,6 +3,7 @@
  * number comes from the API, and every chain action is signed server-side (spec §7B).
  */
 import type { SunshinePluginConfig } from "./config.js";
+import type { MemoryChanges, MemoryHistory, MemoryProposal, MemoryView, PricingFacts } from "./memory.js";
 import type { WorkCard, WorkCardDraft } from "./workcards.js";
 
 export class SunshineApiError extends Error {
@@ -207,6 +208,35 @@ export class SunshineClient {
 
   recentWorkCards(requester?: string, signal?: AbortSignal) {
     return this.request<{ cards: WorkCard[] }>("GET", "/workcards", undefined, signal, requester);
+  }
+
+  // Editable memory: per chat user, versioned. Pricing changes wait for the user's confirm tap.
+  memory(requester: string, signal?: AbortSignal) {
+    return this.request<MemoryView>("GET", "/me/memory", undefined, signal, requester);
+  }
+
+  memoryHistory(requester: string, signal?: AbortSignal) {
+    return this.request<MemoryHistory>("GET", "/me/memory/history", undefined, signal, requester);
+  }
+
+  recordMemory(requester: string, facts: PricingFacts, signal?: AbortSignal) {
+    return this.request<MemoryView>("POST", "/me/memory/record", { facts }, signal, requester);
+  }
+
+  proposeMemory(requester: string, changes: MemoryChanges, signal?: AbortSignal) {
+    return this.request<MemoryProposal>("POST", "/me/memory/propose", changes, signal, requester);
+  }
+
+  confirmMemory(requester: string, pendingId: string, signal?: AbortSignal) {
+    return this.request<Extract<MemoryProposal, { status: "applied" }>>("POST", "/me/memory/confirm", { pendingId }, signal, requester);
+  }
+
+  cancelMemory(requester: string, pendingId: string, signal?: AbortSignal) {
+    return this.request<{ status: "cancelled" }>("POST", "/me/memory/cancel", { pendingId }, signal, requester);
+  }
+
+  forgetMe(requester: string, signal?: AbortSignal) {
+    return this.request<{ forgotten: true; versions: number; cards: number }>("DELETE", "/me/memory", undefined, signal, requester);
   }
 
   // Write actions (optional tools). The API answers 501 until the chain lands (step 3.6).

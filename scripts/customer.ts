@@ -9,14 +9,20 @@
  *   pnpm customer switch abuja-001 ac on              # remote-control an appliance (admin)
  *   pnpm customer agreement abuja-001                 # the loan: this month's due, history, rate
  *   pnpm customer pool                                # pool report: projected/realised yield
+ *   pnpm customer demo                                # demo controls: current weather / FX overrides
+ *   pnpm customer demo weather 0.7 [site] [--month]   # cloudy (0.3–1.6, 1 = typical); all sites until reset
+ *   pnpm customer demo fx NG -25                      # the naira loses 25% of its value
+ *   pnpm customer demo reset                          # back to typical weather and market FX
  *
  * Reads API_TOKEN and SUNSHINE_API_URL from the repo .env.
  */
 import { parseArgs } from "node:util";
 
 // `pnpm sim -- --site x` forwards the "--" literally; drop it so the options still parse.
-const argv = process.argv.slice(2);
+// Negative numbers ("demo fx NG -25") would parse as flags: carry them as "neg:25".
+const argv = process.argv.slice(2).map((a) => (/^-\d+(\.\d+)?%?$/.test(a) ? `neg:${a.slice(1)}` : a));
 if (argv[0] === "--") argv.shift();
+const numArg = (a: string) => Number(a.replace(/^neg:/, "-").replace(/%$/, ""));
 
 const { values, positionals } = parseArgs({
   args: argv,
@@ -28,6 +34,7 @@ const { values, positionals } = parseArgs({
     quote: { type: "string" },
     payment: { type: "string" },
     "cost-per-kwh": { type: "string" },
+    month: { type: "boolean", default: false },
     api: { type: "string", default: process.env.SUNSHINE_API_URL ?? "http://localhost:8787" },
   },
   allowPositionals: true,
@@ -150,8 +157,31 @@ switch (cmd) {
     printPool((await call("GET", "/pool/report")) as PoolReport);
     break;
   }
+  case "demo": {
+    const [, , a1, a2] = positionals;
+    if (!arg || arg === "status") printDemo((await call("GET", "/demo")) as DemoStatus);
+    else if (arg === "weather") {
+      const W = numArg(need(a1, "W, e.g. 0.7"));
+      const r = (await call("POST", "/demo/weather", { W, ...(a2 && { siteId: a2 }), scope: values.month ? "month" : "until-reset" })) as { sites: string[]; effect: DemoEffect[] };
+      console.log(`weather W = ${W} (${W < 0.95 ? "cloudier" : W > 1.05 ? "sunnier" : "typical"}) for ${r.sites.join(", ")} ${values.month ? "this month" : "until reset"}`);
+      printEffect(r.effect);
+    } else if (arg === "fx") {
+      const market = need(a1, "market, e.g. NG");
+      const pct = numArg(need(a2, "currency change in %, e.g. -25"));
+      const r = (await call("POST", "/demo/fx", { market, currencyChange: pct / 100 })) as { base: number; now: number; effect: DemoEffect[] };
+      console.log(`${market} currency ${pct > 0 ? "+" : ""}${pct}%: ${r.base.toLocaleString("en-US")} → ${r.now.toLocaleString("en-US")} per USD`);
+      printEffect(r.effect);
+    } else if (arg === "reset") {
+      await call("POST", "/demo/reset");
+      console.log("demo reset: typical weather, market FX");
+    } else {
+      console.error("usage: pnpm customer demo [status|weather <W> [site] [--month]|fx <market> <pct>|reset]");
+      process.exit(1);
+    }
+    break;
+  }
   default:
-    console.error("usage: pnpm customer add|accept|list|link-code|switch|agreement|pool|remove …  (see scripts/customer.ts)");
+    console.error("usage: pnpm customer add|accept|list|link-code|switch|agreement|pool|demo|remove …  (see scripts/customer.ts)");
     process.exit(1);
 }
 
@@ -227,4 +257,32 @@ function printPool(r: PoolReport) {
     `  outstanding ${usd(r.principalOutstandingUsd)} · weather balance ${usd(r.weatherBalanceUsd)} (${r.weatherDragMonths} months of instalments)` +
       ` · FX reserve ${usd(r.fxReserveUsd)} · maintenance tickets ${r.maintenanceTickets}`,
   );
+}
+
+// ---- demo controls ---------------------------------------------------------------------
+
+interface DemoEffect { siteId: string; agreementId: string; month: number | null; phase: string; installmentUsd: number; projectedDueUsd: number | null; projectedDueLocal: number | null; rule: string | null; fxRule: string | null }
+interface DemoStatus {
+  epoch: { index: number; seconds: number; endsInSec: number };
+  weather: Array<{ siteId: string; epoch: number | "*"; W: number }>;
+  fx: Record<string, { base: number; now: number; currencyChange: number; demo: boolean }>;
+}
+
+function printEffect(effect: DemoEffect[]) {
+  for (const e of effect) {
+    if (e.projectedDueUsd === null) {
+      console.log(`  ${e.agreementId}: ${e.phase === "not-started" ? "starts next month; applies from then" : e.phase}`);
+      continue;
+    }
+    const pctOfI = Math.round((e.projectedDueUsd / e.installmentUsd) * 100);
+    console.log(`  ${e.agreementId} month ${e.month}: due so far ${usd(e.projectedDueUsd)} (${pctOfI}% of ${usd(e.installmentUsd)})${e.projectedDueLocal !== null ? ` ≈ ${Math.round(e.projectedDueLocal).toLocaleString("en-US")} local` : ""}`);
+    if (e.rule) console.log(`    ${e.rule}`);
+    if (e.fxRule) console.log(`    ${e.fxRule}`);
+  }
+}
+
+function printDemo(s: DemoStatus) {
+  console.log(`month ${s.epoch.index} · ${s.epoch.seconds}s per month · ends in ${s.epoch.endsInSec}s`);
+  console.log(s.weather.length ? s.weather.map((w) => `weather ${w.siteId}: W ${w.W} (${w.epoch === "*" ? "until reset" : `month ${w.epoch}`})`).join("\n") : "weather: typical (no overrides)");
+  for (const [m, f] of Object.entries(s.fx)) console.log(`fx ${m}: ${f.now.toLocaleString("en-US")} per USD${f.demo ? ` (demo, currency ${Math.round(f.currencyChange * 100)}%)` : " (market)"}`);
 }

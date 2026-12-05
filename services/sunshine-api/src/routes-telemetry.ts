@@ -54,11 +54,17 @@ export function registerTelemetryRoutes(
     sites: store.listSites().map((s) => ({ ...publicSite(s), online: store.live(s.siteId)?.online ?? false })),
   }));
 
+  // This month's weather index and performance ride along with live data (the dashboard shows W).
+  const withPerf = <L extends { site: { siteId: string } }>(live: L) => {
+    const site = performance && store.getSite(live.site.siteId);
+    return site ? { ...live, performance: performance(site) } : live;
+  };
+
   app.get<{ Params: { id: string } }>("/sites/:id/live", async (req, reply) => {
     const live = store.live(req.params.id);
     const site = store.getSite(req.params.id);
     if (!live || !site) return reply.code(404).send({ error: "site not found" });
-    return performance ? { ...live, performance: performance(site) } : live;
+    return withPerf(live);
   });
 
   app.get<{ Params: { id: string } }>("/sites/:id/recent", async (req, reply) => {
@@ -71,8 +77,8 @@ export function registerTelemetryRoutes(
     const send = (msg: unknown) => {
       if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(msg));
     };
-    send({ type: "snapshot", sites: store.listSites().map((s) => store.live(s.siteId)) });
-    const off = store.onReading((live, reading) => send({ type: "telemetry", siteId: live.site.siteId, reading, live }));
+    send({ type: "snapshot", sites: store.listSites().flatMap((s) => { const l = store.live(s.siteId); return l ? [withPerf(l)] : []; }) });
+    const off = store.onReading((live, reading) => send({ type: "telemetry", siteId: live.site.siteId, reading, live: withPerf(live) }));
     socket.on("close", off);
   });
 }

@@ -28,13 +28,29 @@ export class WeatherIndex {
   get(siteId: string, epochIndex: number): WeatherReading {
     return (
       this.overrides.get(`${siteId}:${epochIndex}`) ??
-      this.overrides.get(`${siteId}:*`) ?? { W: 1, source: "assumed typical (satellite W arrives in step 3.8)" }
+      this.overrides.get(`${siteId}:*`) ?? { W: 1, source: "assumed typical (no satellite weather job in this demo build)" }
     );
   }
 
   /** Set W for one month, or for every month from now on (epochIndex "*"). */
   set(siteId: string, epochIndex: number | "*", reading: WeatherReading): void {
     this.overrides.set(`${siteId}:${epochIndex}`, reading);
+  }
+
+  /** Every override, for the demo status. */
+  list(): Array<{ siteId: string; epoch: number | "*"; W: number; source: string }> {
+    return [...this.overrides].map(([key, r]) => {
+      const i = key.lastIndexOf(":");
+      const e = key.slice(i + 1);
+      return { siteId: key.slice(0, i), epoch: e === "*" ? "*" : Number(e), ...r };
+    });
+  }
+
+  /** Remove overrides for one site, or all. Closed months keep the W they were billed at. */
+  clear(siteId?: string): number {
+    let n = 0;
+    for (const key of [...this.overrides.keys()]) if (!siteId || key.startsWith(`${siteId}:`)) this.overrides.delete(key), n++;
+    return n;
   }
 }
 

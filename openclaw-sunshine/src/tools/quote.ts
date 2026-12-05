@@ -1,8 +1,10 @@
 import { Type, type Static } from "typebox";
 import { SunshineApiError, type QuoteResponse, type SunshineClient } from "../client.js";
 import { failure, type ToolResult } from "./result.js";
+import { requesterFrom, type RequesterContext } from "./remote.js";
+import { factsFromQuote } from "../memory.js";
 
-const Load = Type.Object(
+export const Load = Type.Object(
   {
     name: Type.String({
       description: "Appliance key: lights (one LED bulb; use count for bulbs), fan, fridge, tv, pump, ac, shop. Other names need watts and hoursPerDay.",
@@ -29,7 +31,6 @@ export const QuoteParams = Type.Object(
     loads: Type.Array(Load, { minItems: 1, maxItems: 40 }),
     wantsBattery: Type.Boolean({ description: "Whether the user wants a battery for evening/outage use." }),
     requestedDepositUsd: Type.Optional(Type.Number({ minimum: 0, description: "Deposit the user offered, in USD. Omit if not stated." })),
-    memoryRef: Type.Optional(Type.String({ description: "Memory version the inputs came from, if known." })),
   },
   { additionalProperties: false },
 );
@@ -59,7 +60,13 @@ export function quoteText(r: QuoteResponse): string {
   return lines.join("\n");
 }
 
-export function createQuoteTool(client: SunshineClient) {
+/**
+ * The quote tool. With a verified chat sender, the user's facts are written to their memory
+ * first and the quote records that memory version (spec §7.4: memoryRef). The model never
+ * chooses the memoryRef. Without a sender (or if memory is down) the quote still works.
+ */
+export function createQuoteTool(client: SunshineClient, ctx: RequesterContext = {}) {
+  const requester = requesterFrom(ctx);
   return {
     name: "sunshine_quote",
     label: "Sunshine Banks quote",
@@ -67,7 +74,15 @@ export function createQuoteTool(client: SunshineClient) {
     parameters: QuoteParams,
     async execute(_toolCallId: string, params: QuoteParamsT, signal?: AbortSignal): Promise<ToolResult<QuoteDetails | { ok: false; error: string }>> {
       try {
-        const r = await client.quote(params, signal);
+        let memoryRef: string | undefined;
+        if (requester) {
+          try {
+            memoryRef = (await client.recordMemory(requester, factsFromQuote(params), signal)).memoryRef ?? undefined;
+          } catch {
+            memoryRef = undefined; // memory is best effort; never block a quote on it
+          }
+        }
+        const r = await client.quote({ ...params, ...(memoryRef && { memoryRef }) }, signal);
         return { content: [{ type: "text", text: quoteText(r) }], details: { ok: true, quoteId: r.quoteId, result: r } };
       } catch (e) {
         const msg = e instanceof SunshineApiError ? e.message : `unexpected error: ${(e as Error).message}`;

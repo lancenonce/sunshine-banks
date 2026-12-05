@@ -49,6 +49,25 @@ CREATE TABLE IF NOT EXISTS work_card_refs (
   card_id TEXT NOT NULL,
   PRIMARY KEY (ref, card_id)
 );
+-- Editable memory: one row per version per chat user. hash = sha256 of the rendered markdown.
+CREATE TABLE IF NOT EXISTS memory_versions (
+  requester  TEXT    NOT NULL,
+  version    INTEGER NOT NULL,
+  created_at TEXT    NOT NULL,
+  hash       TEXT    NOT NULL,
+  body       TEXT    NOT NULL,
+  reason     TEXT    NOT NULL,
+  changes    TEXT    NOT NULL,
+  PRIMARY KEY (requester, version)
+);
+-- Pricing-fact changes waiting for the user's confirm tap.
+CREATE TABLE IF NOT EXISTS memory_pending (
+  pending_id   TEXT PRIMARY KEY,
+  requester    TEXT    NOT NULL,
+  base_version INTEGER NOT NULL,
+  created_at   INTEGER NOT NULL,
+  changes      TEXT    NOT NULL
+);
 CREATE TABLE IF NOT EXISTS agreement_epochs (
   agreement_id TEXT    NOT NULL,
   k            INTEGER NOT NULL,

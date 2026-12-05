@@ -108,6 +108,17 @@ function renderMonth(c) {
     line.append(ok);
   }
   line.append(m.sunIndex == null ? " · waiting for device data" : ` · sun ${Math.round(m.sunIndex * 100)}% of normal`);
+  // Weather index W sets the payment (satellite, not the meter). Flag demo values clearly.
+  const p = live.performance;
+  if (p) {
+    const w = document.createElement("span");
+    const demo = p.wSource.startsWith("demo");
+    const kind = p.W < 0.95 ? "cloudy, payment flexes down" : p.W > 1.05 ? "sunny, repays weather balance" : "typical";
+    w.textContent = ` · weather W ${p.W.toFixed(2)} (${kind}${demo ? ", demo" : ""})`;
+    w.title = p.wSource;
+    if (demo) w.className = "demo";
+    line.append(w);
+  }
 
   const lm = live.lastMonth;
   const lastEl = q("m-last");

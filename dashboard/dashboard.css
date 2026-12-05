@@ -83,6 +83,8 @@ h1 { font-size: 24px; margin: 0; font-weight: 650; }
 .meter-target-label { position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
 .month-line { margin: 0; font-size: 14px; }
 .month-line .ok, .month-last .ok { color: var(--good); }
+/* A demo-set weather index: emphasised in text ink (not a status colour), source on hover. */
+.month-line .demo { font-weight: 600; text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
 .month-line .short, .month-last .short { color: var(--critical); }
 .month-last { margin: 4px 0 0; font-size: 12px; color: var(--text-secondary); min-height: 1em; }
 

@@ -105,8 +105,29 @@ function buttons(cardId: string, open: boolean) {
   ];
 }
 
+/**
+ * Posts a notice with buttons into the chat a tool call came from. Returns the host's status,
+ * or "skipped" if the session can't be addressed or has moved on to a new generation.
+ */
+export async function postChatNotice(
+  runtime: NoticeRuntime,
+  ctx: ToolHookCtx,
+  n: { type: string; text: string; data: Record<string, unknown>; buttons: Array<{ label: string; action: { type: string; value: string } }>; idempotencyKey: string },
+): Promise<string> {
+  if (!ctx.agentId || !ctx.sessionKey) return "skipped";
+  const generation = await runtime.captureSessionGeneration({ agentId: ctx.agentId, sessionKey: ctx.sessionKey });
+  if (!generation || (ctx.sessionId && generation.sessionId !== ctx.sessionId)) return "skipped";
+  const r = await runtime.postSessionNotice({
+    generation,
+    notice: { type: n.type, text: n.text, data: n.data, presentation: { blocks: [{ type: "text", text: n.text }, { type: "buttons", buttons: n.buttons }] } },
+    idempotencyKey: n.idempotencyKey,
+    deliver: {},
+  });
+  return r.status;
+}
+
 /** Telegram inline keyboard for respond.editMessage (raw callback_data). */
-function telegramButtons(cardId: string, open: boolean) {
+export function telegramButtons(cardId: string, open: boolean) {
   return [buttons(cardId, open).map((b) => ({ text: b.label, callback_data: b.action.value }))];
 }
 
@@ -127,22 +148,14 @@ export function createWorkCardHandlers(deps: { client: SunshineClient; runtime: 
       // A card nobody can open is useless: say so instead of storing an orphan.
       if (!requester) log.warn(`sunshine: no verified sender for ${event.toolName}; its work card won't open from buttons or /why`);
       const card = await client.saveWorkCard(draft, requester);
-      if (!ctx.agentId || !ctx.sessionKey) return;
-      const generation = await runtime.captureSessionGeneration({ agentId: ctx.agentId, sessionKey: ctx.sessionKey });
-      if (!generation || (ctx.sessionId && generation.sessionId !== ctx.sessionId)) return;
-      const text = cardText(card);
-      const r = await runtime.postSessionNotice({
-        generation,
-        notice: {
-          type: CARD_NOTICE_TYPE,
-          text,
-          data: { cardId: card.cardId, hash: card.hash, tool: card.tool },
-          presentation: { blocks: [{ type: "text", text }, { type: "buttons", buttons: buttons(card.cardId, false) }] },
-        },
+      const status = await postChatNotice(runtime, ctx, {
+        type: CARD_NOTICE_TYPE,
+        text: cardText(card),
+        data: { cardId: card.cardId, hash: card.hash, tool: card.tool },
+        buttons: buttons(card.cardId, false),
         idempotencyKey: `${CARD_NAMESPACE}:${ctx.toolCallId ?? event.toolCallId ?? card.cardId}`,
-        deliver: {},
       });
-      if (r.status !== "posted") log.warn(`sunshine: work card ${card.cardId} not posted (${r.status})`);
+      if (status !== "posted" && status !== "skipped") log.warn(`sunshine: work card ${card.cardId} not posted (${status})`);
     } catch (e) {
       log.warn(`sunshine: work card for ${event.toolName} failed: ${(e as Error).message}`);
     }
